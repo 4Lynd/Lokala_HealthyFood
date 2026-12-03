@@ -1,9 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "outDir": "./dist",
-    "rootDir": "./prisma"
+    "noEmit": true
   },
-  "include": ["prisma/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "files": []
 }
