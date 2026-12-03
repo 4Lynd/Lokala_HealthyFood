@@ -1,0 +1,7 @@
+{
+  "name": "@lokala/db",
+  "private": true,
+  "devDependencies": {
+    "prisma": "^5.17.0"
+  }
+}
