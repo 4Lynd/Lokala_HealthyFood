@@ -9,7 +9,11 @@
   "dependencies": {
     "@hono/node-server": "^1.11.0",
     "@hono/zod-openapi": "^0.13.0",
+    "@lokala/db": "workspace:*",
+    "@lokala/shared": "workspace:*",
+    "argon2": "^0.41.1",
     "hono": "^4.5.0",
+    "jose": "^5.9.6",
     "zod": "^3.23.8"
   },
   "devDependencies": {
