@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@lokala/db';
 
 const db = new PrismaClient();
-let app: any;
+let app: { fetch: (request: Request) => Response | Promise<Response> };
 let hashPassword: (password: string) => Promise<string>;
 let verifyPassword: (hash: string, password: string) => Promise<boolean>;
 
@@ -176,6 +176,45 @@ describe('Auth (M2)', () => {
       }
       expect(lastStatus).toBe(429);
     });
+
+    it('tidak mempercayai header x-rate-limit-key di luar environment test (429)', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        try {
+          const email = `rl-spoof-${Date.now()}@example.com`;
+          let lastStatus = 0;
+          for (let i = 0; i < 6; i++) {
+            const res = await postAuth(
+              '/api/v1/login',
+              { email, password: 'WrongPassword123!' },
+              { 'x-rate-limit-key': `spoof-${i}` },
+            );
+            lastStatus = res.status;
+          }
+          expect(lastStatus).toBe(429);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
+      it('percobaan gagal satu email tidak mengunci email lain (401)', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        try {
+          const stamp = Date.now();
+          for (let i = 0; i < 6; i++) {
+            await postAuth('/api/v1/login', {
+              email: `rl-a-${stamp}@example.com`,
+              password: 'WrongPassword123!',
+            });
+          }
+          const other = await postAuth('/api/v1/login', {
+            email: `rl-b-${stamp}@example.com`,
+            password: 'WrongPassword123!',
+          });
+          expect(other.status).toBe(401);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
   });
 
   describe('POST /refresh', () => {
@@ -209,6 +248,7 @@ describe('Auth (M2)', () => {
       expect(after).toBe(before);
       const stored = await db.refreshToken.findFirst({
         where: { userId, revokedAt: null },
+        orderBy: { createdAt: 'desc' },
       });
       expect(stored).toBeTruthy();
       expect(await verifyPassword(stored!.tokenHash, body.refreshToken)).toBe(true);

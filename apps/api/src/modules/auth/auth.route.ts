@@ -9,7 +9,7 @@ import {
 } from '@lokala/shared';
 import { hashPassword, verifyPassword, signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib/auth';
 import { db } from '../../lib/db';
-import { rateLimit } from '../../lib/rate-limit';
+import { rateLimit, loginKeyGenerator } from '../../lib/rate-limit';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 
 const app = new Hono<{ Variables: AuthVariables }>();
@@ -42,9 +42,7 @@ async function parseJson(c: { req: { json: () => unknown } }): Promise<unknown> 
   }
 }
 
-function loginKeyGenerator(c: { req: { header: (name: string) => string | undefined } }): string {
-  return c.req.header('x-rate-limit-key') || 'login';
-}
+
 
 // ---- POST /auth/register (publik, buat role USER) ----
 app.post('/register', async (c) => {
