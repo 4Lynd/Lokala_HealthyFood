@@ -30,6 +30,7 @@
 - Jangan membuka atau menampilkan isi `.env`. Hanya `.env.example` (berisi placeholder) yang boleh dibaca dan diubah.
 - Test harus berjalan di `marketfood_test` lewat `TEST_DATABASE_URL`. Jangan menulis URL database langsung di kode.
 - Password akun seed hanya password dummy untuk pengembangan. Jangan mencetaknya ke log atau menaruhnya di dokumen.
+- Setelah migrasi baru dibuat, terapkan juga ke `marketfood_test` (`migrate deploy` dengan `DATABASE_URL` dari `.env.test`), jika tidak test akan gagal dengan "relation does not exist".
 
 ## Konvensi kode
 - Tidak ada `any` tanpa alasan tertulis. Validasi semua input dengan Zod di batas sistem.

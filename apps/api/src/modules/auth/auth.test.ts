@@ -6,9 +6,6 @@ let app: { fetch: (request: Request) => Response | Promise<Response> };
 let hashPassword: (password: string) => Promise<string>;
 let verifyPassword: (hash: string, password: string) => Promise<boolean>;
 
-const DATABASE_URL = 'postgresql://lynd@localhost:5432/marketfood_dev';
-
-process.env.DATABASE_URL = DATABASE_URL;
 
 const TEST_USER_EMAIL = 'auth-test-user@example.com';
 const TEST_ADMIN_EMAIL = 'auth-test-admin@example.com';
