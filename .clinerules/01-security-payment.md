@@ -11,3 +11,4 @@
 - Google Maps: key browser/Android/iOS/server dipisah dan dibatasi. Key server tidak pernah dikirim ke client.
 - Teks dari user (catatan, alamat, nama) dianggap tidak tepercaya: escape saat render, jangan `dangerouslySetInnerHTML`.
 - Perintah terminal berisiko (hapus massal, drop database, `git push --force`, deploy produksi) harus meminta persetujuan manual. Jangan aktifkan auto-approve untuk perintah.
+- Dilarang menulis password atau URL database lengkap di perintah terminal. Gunakan variabel lingkungan (`$TEST_DATABASE_URL`) atau file `.env.test` yang dimuat otomatis. Jika output terminal memuat password, hentikan dan beri tahu pemilik.

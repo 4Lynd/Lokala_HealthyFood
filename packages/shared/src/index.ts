@@ -3,3 +3,7 @@
 export const VERSION = '0.1.0';
 
 export * from './auth';
+export * from './packages';
+export * from './settings';
+export * from './orders';
+export * from './payments';

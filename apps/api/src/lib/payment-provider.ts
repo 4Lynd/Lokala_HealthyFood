@@ -1,0 +1,68 @@
+// PaymentProvider interface + factory (M5).
+// Source of truth: docs/PRD.md §6 P-01 (semuanya lewat interface),
+// P-05 (lunas hanya dari webhook terverifikasi), P-09 (integer rupiah).
+// Implementasi asli (Midtrans/Xendit) ditambahkan nanti sebagai adapter;
+// untuk development dan test pakai MockPaymentProvider.
+import { z } from 'zod';
+
+export const PaymentProviderName = z.enum(['mock']);
+export type PaymentProviderName = z.infer<typeof PaymentProviderName>;
+
+export interface PaymentProviderResult {
+  providerRef: string;
+  expiredAt: Date;
+}
+
+export interface QrisResult extends PaymentProviderResult {
+  qrString: string;
+}
+
+export interface VirtualAccountResult extends PaymentProviderResult {
+  vaNumber: string;
+}
+
+export interface GatewayStatus {
+  status: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED';
+  paidAt?: Date;
+}
+
+// Hasil parse webhook yang sudah diverifikasi signature-nya.
+export interface VerifiedWebhookEvent {
+  eventId: string;
+  eventType: string; // 'payment.paid' | 'payment.expired' | dll.
+  orderId: string;
+  amount: number; // rupiah, integer
+  status: 'PAID' | 'EXPIRED' | 'FAILED';
+  providerRef?: string;
+  paidAt?: Date;
+  rawPayload: unknown;
+}
+
+export interface PaymentProvider {
+  name: PaymentProviderName;
+  createQris(
+    orderId: string,
+    amount: number, // rupiah, integer
+    expiresAt: Date,
+  ): Promise<QrisResult>;
+  createVirtualAccount(
+    orderId: string,
+    amount: number, // rupiah, integer
+    bank: string,
+    expiresAt: Date,
+  ): Promise<VirtualAccountResult>;
+  getStatus(providerRef: string): Promise<GatewayStatus>;
+  verifyWebhook(
+    signature: string | null,
+    rawBody: string | Buffer,
+  ): Promise<VerifiedWebhookEvent | null>;
+}
+
+export function getPaymentProvider(): PaymentProvider {
+  const name = (process.env.PAYMENT_PROVIDER ?? 'mock') as PaymentProviderName;
+  if (name === 'mock') {
+    const { MockPaymentProvider } = require('./payment-providers/mock-payment-provider');
+    return new MockPaymentProvider();
+  }
+  throw new Error(`Payment provider tidak didukung: ${name ?? '(tidak diatur)'}`);
+}

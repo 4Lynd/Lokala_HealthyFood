@@ -11,6 +11,7 @@
     "@hono/zod-openapi": "^0.13.0",
     "@lokala/db": "workspace:*",
     "@lokala/shared": "workspace:*",
+    "@prisma/client": "5.22.0",
     "argon2": "^0.41.1",
     "hono": "^4.5.0",
     "jose": "^5.9.6",

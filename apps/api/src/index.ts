@@ -1,5 +1,12 @@
 import { Hono } from 'hono';
 import authRoute from './modules/auth/auth.route';
+import packagesRoute from './modules/packages/packages.route';
+import settingsRoute from './modules/settings/settings.route';
+import addressRoute from './modules/address/address.route';
+import ordersRoute from './modules/orders/orders.route';
+import paymentsRoute from './modules/payments/payments.route';
+import webhookRoute from './modules/payments/webhook.route';
+import invoiceRoute from './modules/payments/invoice.route';
 
 const app = new Hono();
 
@@ -9,6 +16,15 @@ app.get('/health', (c) => {
 });
 
 app.route('/api/v1', authRoute);
+app.route('/api/v1', packagesRoute);
+app.route('/api/v1', settingsRoute);
+app.route('/api/v1', addressRoute);
+app.route('/api/v1', ordersRoute);
+app.route('/api/v1', paymentsRoute);
+// Webhook publik (tanpa prefix /api/v1? PRD tabel menuliskan POST /webhooks/payment).
+// Kami pasang di /api/v1/webhooks/payment agar konsisten; gateway memanggil path itu.
+app.route('/api/v1', webhookRoute);
+app.route('/api/v1', invoiceRoute);
 
 export default app;
 export { app };

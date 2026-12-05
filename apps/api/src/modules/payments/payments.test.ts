@@ -1,0 +1,424 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { PrismaClient } from '@lokala/db';
+import { createHmac } from 'node:crypto';
+import { mockPaymentHook } from '../../lib/payment-providers/mock-payment-provider';
+import { makeSignedUrl } from './invoice';
+
+const db = new PrismaClient();
+let app: { fetch: (request: Request) => Response | Promise<Response> };
+
+const USER_A_EMAIL = 'pay-test-user-a@example.com';
+const USER_B_EMAIL = 'pay-test-user-b@example.com';
+const ADMIN_EMAIL = 'pay-test-admin@example.com';
+const TEST_PASSWORD = 'TestPassword123!';
+const WEBHOOK_SECRET = 'test-webhook-secret';
+
+const testState: {
+  userAAccessToken?: string;
+  userBAccessToken?: string;
+  adminAccessToken?: string;
+  packageId?: string;
+  orderAId?: string;
+  orderBPendingId?: string;
+  providerRefA?: string;
+} = {};
+
+async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: unknown; headers: Headers }> {
+  const init: RequestInit = { method, headers: { 'Content-Type': 'application/json', ...headers } };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const res = await app.fetch(new Request(`http://localhost${path}`, init));
+  const contentType = res.headers.get('content-type') ?? '';
+  const parsed = contentType.includes('application/json') ? await res.json() : await res.text();
+  return { status: res.status, body: parsed, headers: res.headers };
+}
+
+async function postAuth(path: string, body: unknown, token?: string, headers?: Record<string, string>) {
+  return request('POST', path, body, { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers });
+}
+
+async function getAuth(path: string, token?: string) {
+  const h: Record<string, string> = {};
+  if (token) h.Authorization = `Bearer ${token}`;
+  return request('GET', path, undefined, h);
+}
+
+async function login(email: string, password: string) {
+  return postAuth('/api/v1/login', { email, password });
+}
+
+function makeWeekRange() {
+  const now = Date.now();
+  const weekStart = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const weekEnd = new Date(now + 5 * 24 * 60 * 60 * 1000).toISOString();
+  return { weekStart, weekEnd };
+}
+
+function webhookSignature(rawBody: string): string {
+  return createHmac('sha256', WEBHOOK_SECRET).update(rawBody).digest('hex');
+}
+
+async function cleanupEmails(emails: string[]): Promise<void> {
+  for (const email of emails) {
+    await db.refreshToken.deleteMany({ where: { user: { email } } });
+    await db.user.deleteMany({ where: { email } });
+  }
+  await db.invoice.deleteMany({});
+  await db.paymentEvent.deleteMany({});
+  await db.payment.deleteMany({});
+  await db.orderDay.deleteMany({});
+  await db.orderNote.deleteMany({});
+  await db.order.deleteMany({ where: { weeklyPackageId: { startsWith: 'pay-test-' } } });
+  await db.packageItem.deleteMany({});
+  await db.packageDay.deleteMany({});
+  await db.weeklyPackage.deleteMany({ where: { id: { startsWith: 'pay-test-' } } });
+  await db.address.deleteMany({});
+  await db.setting.deleteMany({ where: { key: 'invoice_sequence' } });
+  await db.setting.deleteMany({ where: { key: 'payment_window_hours' } });
+  await db.auditLog.deleteMany({});
+}
+
+describe('Payments + Invoice (M5)', () => {
+  beforeAll(async () => {
+    process.env.JWT_ACCESS_SECRET = 'test-access-secret-32-chars!!';
+    process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-32-chars!!';
+    process.env.PAYMENT_PROVIDER = 'mock';
+    process.env.PAYMENT_WEBHOOK_SECRET = WEBHOOK_SECRET;
+
+    const mod = await import('../../index');
+    app = mod.app;
+
+    await cleanupEmails([USER_A_EMAIL, USER_B_EMAIL, ADMIN_EMAIL]);
+
+    const { hashPassword } = await import('../../lib/auth');
+    const passwordHash = await hashPassword(TEST_PASSWORD);
+
+    await db.user.create({ data: { email: USER_A_EMAIL, passwordHash, role: 'USER' } });
+    await db.user.create({ data: { email: USER_B_EMAIL, passwordHash, role: 'USER' } });
+    await db.user.create({ data: { email: ADMIN_EMAIL, passwordHash, role: 'ADMIN' } });
+
+    const resA = await login(USER_A_EMAIL, TEST_PASSWORD);
+    expect(resA.status).toBe(200);
+    testState.userAAccessToken = (resA.body as { accessToken: string }).accessToken;
+
+    const resB = await login(USER_B_EMAIL, TEST_PASSWORD);
+    expect(resB.status).toBe(200);
+    testState.userBAccessToken = (resB.body as { accessToken: string }).accessToken;
+
+    const resAdmin = await login(ADMIN_EMAIL, TEST_PASSWORD);
+    expect(resAdmin.status).toBe(200);
+    testState.adminAccessToken = (resAdmin.body as { accessToken: string }).accessToken;
+
+    const { weekStart, weekEnd } = makeWeekRange();
+    const pkg = await db.weeklyPackage.create({
+      data: {
+        id: 'pay-test-package-001',
+        name: 'pay-test-paket',
+        price: 0,
+        isPublished: true,
+        weekStart: new Date(weekStart),
+        weekEnd: new Date(weekEnd),
+        deliveryDays: 7,
+        packageDays: {
+          create: [
+            {
+              dayOfWeek: 1,
+              menuName: 'Menu Senin',
+              packageItems: {
+                create: [
+                  { menuItemName: 'Nasi', itemPrice: 10000 },
+                  { menuItemName: 'Ayam', itemPrice: 20000 },
+                ],
+              },
+            },
+            {
+              dayOfWeek: 2,
+              menuName: 'Menu Selasa',
+              packageItems: {
+                create: [
+                  { menuItemName: 'Nasi', itemPrice: 10000 },
+                  { menuItemName: 'Ikan', itemPrice: 15000 },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+    testState.packageId = pkg.id;
+
+    await db.address.create({
+      data: {
+        userId: (await db.user.findUnique({ where: { email: USER_A_EMAIL } }))!.id,
+        label: 'Rumah A',
+        street: 'Jl. Test A No. 1',
+        city: 'Jakarta',
+        postalCode: '10110',
+        isDefault: true,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    mockPaymentHook.clear();
+    await cleanupEmails([USER_A_EMAIL, USER_B_EMAIL, ADMIN_EMAIL]);
+    await db.$disconnect();
+  });
+
+  describe('POST /orders/:id/pay', () => {
+    it('401 tanpa token', async () => {
+      const res = await postAuth('/api/v1/orders/dummy-id/pay', { method: 'QRIS' });
+      expect(res.status).toBe(401);
+    });
+
+    it('403 untuk peran bukan USER (ADMIN)', async () => {
+      const res = await postAuth(
+        '/api/v1/orders/dummy-id/pay',
+        { method: 'QRIS' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(403);
+    });
+
+    it('404 order tidak ditemukan', async () => {
+      const res = await postAuth(
+        '/api/v1/orders/non-existent-id/pay',
+        { method: 'QRIS' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(404);
+    });
+
+    it('201 buat pembayaran QRIS, total dari server (integer)', async () => {
+      const orderRes = await postAuth(
+        '/api/v1/orders',
+        { weeklyPackageId: testState.packageId, dayOfWeek: [1, 2] },
+        testState.userAAccessToken,
+      );
+      expect(orderRes.status).toBe(201);
+      testState.orderAId = (orderRes.body as { id: string }).id;
+
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderAId}/pay`,
+        { method: 'QRIS' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(201);
+      const body = res.body as {
+        paymentId: string; method: string; amount: number; providerRef: string;
+        qrString: string | null; vaNumber: string | null; expiredAt: string;
+      };
+      expect(body.method).toBe('QRIS');
+      expect(Number.isInteger(body.amount)).toBe(true);
+      expect(body.amount).toBeGreaterThan(0);
+      expect(body.providerRef).toBeTruthy();
+      expect(body.qrString).toBeTruthy();
+      expect(body.vaNumber).toBeNull();
+      testState.providerRefA = body.providerRef;
+
+      // Order masih PENDING_PAYMENT (belum lunas dari webhook).
+      const order = await db.order.findUnique({ where: { id: testState.orderAId } });
+      expect(order!.status).toBe('PENDING_PAYMENT');
+    });
+
+    it('409 order sudah ada pembayaran', async () => {
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderAId}/pay`,
+        { method: 'QRIS' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(409);
+    });
+
+    it('409 order bukan milik user (order B bukan milik A)', async () => {
+      // Buat order untuk user B.
+      const orderRes = await postAuth(
+        '/api/v1/orders',
+        { weeklyPackageId: testState.packageId, dayOfWeek: [1] },
+        testState.userBAccessToken,
+      );
+      expect(orderRes.status).toBe(201);
+      const orderBId = (orderRes.body as { id: string }).id;
+      testState.orderBPendingId = orderBId;
+
+      // User A coba bayar order B.
+      const res = await postAuth(
+        `/api/v1/orders/${orderBId}/pay`,
+        { method: 'QRIS' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(404);
+    });
+
+    it('VA membutuhkan bank, 400 jika tidak diisi', async () => {
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderBPendingId}/pay`,
+        { method: 'VA' },
+        testState.userBAccessToken,
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it('201 buat pembayaran VA', async () => {
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderBPendingId}/pay`,
+        { method: 'VA', bank: 'bca' },
+        testState.userBAccessToken,
+      );
+      expect(res.status).toBe(201);
+      const body = res.body as { method: string; vaNumber: string | null; qrString: string | null };
+      expect(body.method).toBe('VA');
+      expect(body.vaNumber).toBeTruthy();
+      expect(body.qrString).toBeNull();
+    });
+  });
+
+  async function postWebhook(
+    eventObj: Record<string, unknown>,
+    signatureOverride?: string,
+  ) {
+    const rawBody = JSON.stringify(eventObj);
+    const signature = signatureOverride ?? webhookSignature(rawBody);
+    return request('POST', '/api/v1/webhooks/payment', rawBody, {
+      'x-signature': signature,
+      'Content-Type': 'application/json',
+    });
+  }
+
+  describe('POST /webhooks/payment', () => {
+    it('webhook sukses: payment→PAID, order→PAID, terbit invoice', async () => {
+      mockPaymentHook.setPaid(testState.providerRefA!);
+      const payment = await db.payment.findUnique({
+        where: { providerRef: testState.providerRefA },
+        select: { id: true, amount: true },
+      });
+      expect(payment).not.toBeNull();
+
+      const eventObj = {
+        event_id: 'evt-pay-a-001',
+        event_type: 'payment.paid',
+        order_id: testState.orderAId,
+        amount: payment!.amount,
+        provider_ref: testState.providerRefA,
+        status: 'PAID',
+        paid_at: new Date().toISOString(),
+      };
+      const res = await postWebhook(eventObj);
+      expect(res.status).toBe(200);
+      expect((res.body as { received: boolean }).received).toBe(true);
+
+      const updated = await db.payment.findUnique({ where: { id: payment!.id } });
+      expect(updated!.status).toBe('PAID');
+      const order = await db.order.findUnique({ where: { id: testState.orderAId } });
+      expect(order!.status).toBe('PAID');
+      const invoice = await db.invoice.findUnique({ where: { orderId: testState.orderAId } });
+      expect(invoice).not.toBeNull();
+      expect(invoice!.invoiceNo).toMatch(/^INV\/\d{4}\/\d{2}\/\d{6}$/);
+      expect(invoice!.amount).toBe(payment!.amount);
+    });
+
+    it('webhook ganda (event_id sama) tidak menggandakan invoice', async () => {
+      mockPaymentHook.setPaid(testState.providerRefA!);
+      const eventObj = {
+        event_id: 'evt-pay-a-001',
+        event_type: 'payment.paid',
+        order_id: testState.orderAId,
+        amount: 55000,
+        provider_ref: testState.providerRefA,
+        status: 'PAID',
+      };
+      const res1 = await postWebhook(eventObj);
+      expect(res1.status).toBe(200);
+      const res2 = await postWebhook(eventObj);
+      expect(res2.status).toBe(200);
+      expect((res2.body as { duplicate: boolean }).duplicate).toBe(true);
+
+      const count = await db.invoice.count({ where: { orderId: testState.orderAId } });
+      expect(count).toBe(1);
+    });
+
+    it('signature salah ditolak (401)', async () => {
+      const eventObj = {
+        event_id: 'evt-bad-sig-001',
+        event_type: 'payment.paid',
+        order_id: testState.orderAId,
+        amount: 1000,
+        status: 'PAID',
+      };
+      const res = await postWebhook(eventObj, 'bad-signature');
+      expect(res.status).toBe(401);
+      expect((res.body as { error: { code: string } }).error.code).toBe('UNAUTHORIZED');
+    });
+
+    it('amount tidak cocok ditolak (400), payment tetap PENDING', async () => {
+      const paymentB = await db.payment.findFirst({
+        where: { orderId: testState.orderBPendingId },
+        select: { id: true, amount: true, status: true, providerRef: true },
+      });
+      expect(paymentB).not.toBeNull();
+      mockPaymentHook.setPaid(paymentB!.providerRef);
+      const eventObj = {
+        event_id: 'evt-amount-mismatch-001',
+        event_type: 'payment.paid',
+        order_id: testState.orderBPendingId,
+        amount: 999999,
+        provider_ref: paymentB!.providerRef,
+        status: 'PAID',
+      };
+      const res = await postWebhook(eventObj);
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+
+      const updated = await db.payment.findUnique({ where: { id: paymentB!.id } });
+      expect(updated!.status).toBe('PENDING');
+    });
+
+    it('order PENDING tidak bisa unduh nota (404)', async () => {
+      const res = await getAuth(`/api/v1/orders/${testState.orderBPendingId}/invoice`, testState.userBAccessToken);
+      expect(res.status).toBe(404);
+    });
+  });
+
+  describe('GET /orders/:id/invoice + download', () => {
+    it('order yang sudah lunas punya invoice (200)', async () => {
+      const res = await getAuth(`/api/v1/orders/${testState.orderAId}/invoice`, testState.userAAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as { invoiceNo: string; amount: number };
+      expect(body.invoiceNo).toMatch(/^INV\/\d{4}\/\d{2}\/\d{6}$/);
+      expect(typeof body.amount).toBe('number');
+    });
+
+    it('IDOR: user B tidak bisa lihat invoice order A (404)', async () => {
+      const res = await getAuth(`/api/v1/orders/${testState.orderAId}/invoice`, testState.userBAccessToken);
+      expect(res.status).toBe(404);
+    });
+
+    it('ADMIN bisa lihat invoice semua order (200)', async () => {
+      const res = await getAuth(`/api/v1/orders/${testState.orderAId}/invoice`, testState.adminAccessToken);
+      expect(res.status).toBe(200);
+    });
+
+    it('download tanpa token → 401', async () => {
+      const invRes = await getAuth(`/api/v1/orders/${testState.orderAId}/invoice`, testState.userAAccessToken);
+      const invoice = invRes.body as { id: string };
+      const res = await request('GET', `/api/v1/invoices/${invoice.id}/download`);
+      expect(res.status).toBe(401);
+    });
+
+    it('download dengan signed URL valid → 200 PDF', async () => {
+      const invRes = await getAuth(`/api/v1/orders/${testState.orderAId}/invoice`, testState.userAAccessToken);
+      const invoice = invRes.body as { id: string };
+      const { url, token, exp } = makeSignedUrl(invoice.id);
+      expect(url).toContain(`/invoices/${invoice.id}/download`);
+      const res = await request('GET', url);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('application/pdf');
+      expect(token).toBeTruthy();
+      expect(exp).toBeGreaterThan(Date.now());
+    });
+  });
+});
