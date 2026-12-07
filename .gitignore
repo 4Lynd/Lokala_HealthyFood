@@ -14,3 +14,5 @@ dist/
 coverage/
 *.log
 .DS_Storestorage/invoices/
+.DS_Store
+storage/
