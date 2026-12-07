@@ -62,6 +62,9 @@ app.post(
         409,
       );
     }
+    if (!order.payment.providerRef) {
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Referensi pembayaran tidak ditemukan' } }, 404);
+    }
     if (order.payment.amount !== verified.amount) {
       // Amount tidak cocok: tandai anomali, JANGAN lunas.
       await db.paymentEvent.create({

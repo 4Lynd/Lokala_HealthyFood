@@ -4,6 +4,7 @@
 // Implementasi asli (Midtrans/Xendit) ditambahkan nanti sebagai adapter;
 // untuk development dan test pakai MockPaymentProvider.
 import { z } from 'zod';
+import { MockPaymentProvider } from './payment-providers/mock-payment-provider';
 
 export const PaymentProviderName = z.enum(['mock']);
 export type PaymentProviderName = z.infer<typeof PaymentProviderName>;
@@ -61,7 +62,9 @@ export interface PaymentProvider {
 export function getPaymentProvider(): PaymentProvider {
   const name = (process.env.PAYMENT_PROVIDER ?? 'mock') as PaymentProviderName;
   if (name === 'mock') {
-    const { MockPaymentProvider } = require('./payment-providers/mock-payment-provider');
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Mock payment provider tidak diizinkan di produksi');
+    }
     return new MockPaymentProvider();
   }
   throw new Error(`Payment provider tidak didukung: ${name ?? '(tidak diatur)'}`);

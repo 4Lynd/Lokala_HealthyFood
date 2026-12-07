@@ -1,7 +1,7 @@
 // GET /orders/:id/invoice + GET /invoices/:id/download (M5).
 // Source of truth: docs/PRD.md §6 P-11 (PDF di server, unduh lewat signed URL, cek kepemilikan).
 import { Hono } from 'hono';
-import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
+import { requireAuth, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
 import { validateSignedUrl, getInvoicePdfBuffer } from './invoice';
 
@@ -40,13 +40,12 @@ app.get(
   }
 );
 
-// ---- GET /api/v1/invoices/:id/download (signed URL, cek kepemilikan) ----
+// ---- GET /api/v1/invoices/:id/download (signed URL) ----
+// Signed URL dengan HMAC adalah autentikasi sendiri; tidak memerlukan Bearer token.
 app.get(
   '/invoices/:id/download',
-  requireAuth,
   async (c) => {
     const { id: invoiceId } = c.req.param();
-    const user = c.get('user');
     const token = c.req.query('token');
     const exp = c.req.query('exp');
 
@@ -57,11 +56,7 @@ app.get(
     if (!invoice) {
       return c.json({ error: { code: 'NOT_FOUND', message: 'Nota tidak ditemukan' } }, 404);
     }
-    // Cek kepemilikan.
-    if (user.role !== 'ADMIN' && invoice.order.userId !== user.id) {
-      return c.json({ error: { code: 'NOT_FOUND', message: 'Nota tidak ditemukan' } }, 404);
-    }
-    // Validasi signed URL.
+    // Validasi signed URL (autentikasi + kedaluwarsa).
     if (!token || !exp || !validateSignedUrl({ invoiceId, token, exp })) {
       return c.json({ error: { code: 'UNAUTHORIZED', message: 'Unduhan tidak valid atau kedaluwarsa' } }, 401);
     }

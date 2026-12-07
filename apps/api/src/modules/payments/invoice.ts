@@ -4,7 +4,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { db } from '../../lib/db';
+
 
 const INVOICE_DIR = join(process.cwd(), 'storage', 'invoices');
 const SIGNED_URL_SECRET = process.env.INVOICE_SIGNED_URL_SECRET ?? 'invoice-signed-url-secret-change-me';

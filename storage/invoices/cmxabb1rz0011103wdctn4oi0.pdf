@@ -1,0 +1,50 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 907 >>
+stream
+BT /F1 16 Tf 50 780 Td (NOTA PEMBAYARAN) Tj ET
+BT /F1 10 Tf 50 760 Td (Nomor: INV/2026/12/000001) Tj ET
+BT /F1 10 Tf 50 745 Td (Tanggal: 2026-12-05T11:11:20.255Z) Tj ET
+BT /F1 10 Tf 50 730 Td (Order: cmxabb1r6000n103wtelv87we) Tj ET
+BT /F1 10 Tf 50 715 Td (Metode: QRIS) Tj ET
+BT /F1 10 Tf 50 700 Td (Waktu bayar: 2026-12-05T11:11:20.246Z) Tj ET
+BT /F1 12 Tf 50 670 Td (Dari UMKM) Tj ET
+BT /F1 10 Tf 50 655 Td (Dapur Lokala Pusat) Tj ET
+BT /F1 10 Tf 50 640 Td (Jl. Contoh No. 123, Jakarta Pusat) Tj ET
+BT /F1 12 Tf 50 600 Td (Untuk Pemesan) Tj ET
+BT /F1 10 Tf 50 585 Td (pay-test-user-a@example.com) Tj ET
+BT /F1 10 Tf 50 570 Td (-) Tj ET
+BT /F1 12 Tf 50 530 Td (Rincian) Tj ET
+BT /F1 10 Tf 50 510 Td (Hari 1) Tj ET
+BT /F1 10 Tf 450 510 Td (30.000) Tj ET
+BT /F1 10 Tf 50 490 Td (Hari 2) Tj ET
+BT /F1 10 Tf 450 490 Td (25.000) Tj ET
+BT /F1 12 Tf 50 460 Td (TOTAL) Tj ET
+BT /F1 12 Tf 450 460 Td (55.000) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001199 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1269
+%%EOF

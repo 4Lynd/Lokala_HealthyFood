@@ -4,6 +4,8 @@
 // nomor nota INV/YYYY/MM/NNNNNN dari sequence, status_logs), P-09 (integer rupiah).
 import { db } from '../lib/db';
 import { getPaymentProvider, type PaymentProvider } from './payment-provider';
+import type { Prisma } from '@lokala/db';
+import { z } from 'zod';
 
 const INVOICE_SEQUENCE_KEY = 'invoice_sequence';
 
@@ -47,13 +49,15 @@ export async function createPayment({
     throw new Error('INVALID_AMOUNT');
   }
 
+  // DEFAULT_PAY_WINDOW_HOURS: ASUMSI default 24 jam (perilaku lama, belum ada di PRD).
+  // Jendela bayar default perlu diputuskan (lihat STATUS.md Masalah terbuka).
+  const DEFAULT_PAY_WINDOW_HOURS = 24;
   const payWindowSetting = await db.setting.findUnique({
     where: { key: 'payment_window_hours' },
   });
-  const payWindowHours =
-    typeof (payWindowSetting?.value as any)?.hours === 'number'
-      ? (payWindowSetting.value as any).hours
-      : 24;
+  const payWindowSchema = z.object({ hours: z.number().int().positive() });
+  const payWindowParsed = payWindowSchema.safeParse(payWindowSetting?.value);
+  const payWindowHours = payWindowParsed.success ? payWindowParsed.data.hours : DEFAULT_PAY_WINDOW_HOURS;
   const expiredAt = new Date(Date.now() + payWindowHours * 60 * 60 * 1000);
 
   const provider = getPaymentProvider();
@@ -100,10 +104,10 @@ export async function createPayment({
 }
 
 // ---- Generate nomor nota INV/YYYY/MM/NNNNNN dari sequence (dengan row lock) ----
-async function generateInvoiceNo(tx: typeof db): Promise<string> {
+async function generateInvoiceNo(tx: Prisma.TransactionClient): Promise<string> {
   // Advisory lock transaksi-level mencegah race condition saat dua pembayaran
   // bersamaan menghasilkan nomor nota yang sama. Otomatis dilepas saat commit/rollback.
-  await tx.$queryRawUnsafe(`SELECT pg_advisory_lock(hashtext($1))`, INVOICE_SEQUENCE_KEY);
+  await tx.$executeRawUnsafe(`SELECT pg_advisory_lock(hashtext($1))`, INVOICE_SEQUENCE_KEY);
 
   const locked = await tx.$queryRawUnsafe<
     Array<{ key: string; value: any }>
@@ -142,7 +146,7 @@ async function generateInvoiceNo(tx: typeof db): Promise<string> {
 
 // ---- Catat perubahan status ----
 async function statusLog(
-  tx: typeof db,
+  tx: Prisma.TransactionClient,
   args: {
     userId?: string | null;
     entityType: string;
@@ -310,10 +314,17 @@ export async function reconcilePendingPayments() {
   const soon = new Date(Date.now() + 60 * 60 * 1000); // 1 jam ke depan
   const pending = await db.payment.findMany({
     where: { status: 'PENDING', expiredAt: { lte: soon } },
+    include: { order: true },
   });
   const results: Array<{ providerRef: string; gatewayStatus: string; action: string }> = [];
   for (const p of pending) {
-    const gw = await provider.getStatus(p.providerRef ?? '');
+    if (!p.providerRef) {
+      // ASUMSI: pembayaran tanpa providerRef tidak dapat direkonsiliasi ke gateway.
+      console.warn(`Peringatan: pembayaran ${p.id} dilewati pada rekonsiliasi karena providerRef kosong`);
+      results.push({ providerRef: '', gatewayStatus: 'SKIPPED', action: 'skipped' });
+      continue;
+    }
+    const gw = await provider.getStatus(p.providerRef);
     if (gw.status === 'PAID') {
       await markPaidAndIssueInvoice({
         paymentId: p.id,
@@ -322,9 +333,31 @@ export async function reconcilePendingPayments() {
       });
       results.push({ providerRef: p.providerRef, gatewayStatus: 'PAID', action: 'marked_paid' });
     } else if (gw.status === 'EXPIRED' || gw.status === 'FAILED') {
-      await db.payment.update({
-        where: { id: p.id },
-        data: { status: gw.status },
+      await db.$transaction(async (tx) => {
+        await tx.payment.update({
+          where: { id: p.id },
+          data: { status: gw.status },
+        });
+        await statusLog(tx, {
+          userId: null,
+          entityType: 'Payment',
+          entityId: p.id,
+          oldStatus: 'PENDING',
+          newStatus: gw.status,
+        });
+        if (gw.status === 'EXPIRED' && p.order && p.order.status === 'PENDING_PAYMENT') {
+          await tx.order.update({
+            where: { id: p.order.id },
+            data: { status: 'EXPIRED' },
+          });
+          await statusLog(tx, {
+            userId: null,
+            entityType: 'Order',
+            entityId: p.order.id,
+            oldStatus: p.order.status,
+            newStatus: 'EXPIRED',
+          });
+        }
       });
       results.push({ providerRef: p.providerRef, gatewayStatus: gw.status, action: 'updated' });
     } else {

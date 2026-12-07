@@ -2,9 +2,18 @@
 // Tidak memanggil gateway asli. Semua status disimpan di memori per proses.
 // Signature webhook: HMAC-SHA256(rawBody, PAYMENT_WEBHOOK_SECRET) dalam header x-signature (hex).
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { PaymentProvider } from '../payment-provider';
 
-const SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'mock-webhook-secret-change-me';
+
+const DEFAULT_SECRET = 'mock-webhook-secret-change-me';
+
+function getWebhookSecret(): string {
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('PAYMENT_WEBHOOK_SECRET wajib diisi di produksi');
+  }
+  return DEFAULT_SECRET;
+}
 
 // Status pembayaran di memori: key = providerRef
 interface MockPaymentRecord {
@@ -40,12 +49,10 @@ export const mockPaymentHook = {
   },
 };
 
-function nowIso(): string {
-  return new Date().toISOString();
-}
+
 
 function hmacHex(body: string | Buffer): string {
-  return createHmac('sha256', SECRET).update(body).digest('hex');
+  return createHmac('sha256', getWebhookSecret()).update(body).digest('hex');
 }
 
 function constantTimeCompare(a: string, b: string): boolean {
@@ -68,10 +75,10 @@ export class MockPaymentProvider {
       orderId,
       amount,
       status: 'PENDING',
-      expiredAt,
+      expiredAt: expiresAt,
       qrString,
     });
-    return { providerRef, qrString, expiredAt };
+    return { providerRef, qrString, expiredAt: expiresAt };
   }
 
   async createVirtualAccount(
@@ -87,10 +94,10 @@ export class MockPaymentProvider {
       orderId,
       amount,
       status: 'PENDING',
-      expiredAt,
+      expiredAt: expiresAt,
       vaNumber,
     });
-    return { providerRef, vaNumber, expiredAt };
+    return { providerRef, vaNumber, expiredAt: expiresAt };
   }
 
   async getStatus(providerRef: string): Promise<{

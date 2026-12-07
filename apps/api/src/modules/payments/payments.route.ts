@@ -5,7 +5,6 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { PayRequestSchema } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
-import { db } from '../../lib/db';
 import { createPayment } from '../../lib/payment-service';
 
 const app = new Hono<{ Variables: AuthVariables }>();

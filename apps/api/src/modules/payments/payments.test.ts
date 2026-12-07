@@ -23,6 +23,8 @@ const testState: {
   providerRefA?: string;
 } = {};
 
+let originalCutOff: { hour: number; minute: number; timezone: string } | null = null;
+
 async function request(
   method: string,
   path: string,
@@ -30,7 +32,7 @@ async function request(
   headers: Record<string, string> = {},
 ): Promise<{ status: number; body: unknown; headers: Headers }> {
   const init: RequestInit = { method, headers: { 'Content-Type': 'application/json', ...headers } };
-  if (body !== undefined) init.body = JSON.stringify(body);
+  if (body !== undefined) init.body = typeof body === 'string' ? body : JSON.stringify(body);
   const res = await app.fetch(new Request(`http://localhost${path}`, init));
   const contentType = res.headers.get('content-type') ?? '';
   const parsed = contentType.includes('application/json') ? await res.json() : await res.text();
@@ -158,7 +160,48 @@ describe('Payments + Invoice (M5)', () => {
         street: 'Jl. Test A No. 1',
         city: 'Jakarta',
         postalCode: '10110',
+        latitude: -6.2088,
+        longitude: 106.8456,
         isDefault: true,
+      },
+    });
+
+    const userB = await db.user.findUnique({ where: { email: USER_B_EMAIL } });
+    if (!userB) throw new Error('User B tidak ditemukan');
+    await db.address.create({
+      data: {
+        userId: userB.id,
+        label: 'Rumah B',
+        street: 'Jl. Test B No. 2',
+        city: 'Jakarta',
+        postalCode: '10120',
+        latitude: -6.1754,
+        longitude: 106.8272,
+        isDefault: true,
+      },
+    });
+
+    const existingCutOff = await db.setting.findUnique({ where: { key: "cut_off_time" } });
+    if (existingCutOff) {
+      originalCutOff = existingCutOff.value as { hour: number; minute: number; timezone: string };
+    }
+    await db.setting.upsert({
+      where: { key: "cut_off_time" },
+      update: { value: { hour: 23, minute: 59, timezone: "Asia/Jakarta" } },
+      create: {
+        key: "cut_off_time",
+        value: { hour: 23, minute: 59, timezone: "Asia/Jakarta" },
+        description: "cut-off for payments tests",
+      },
+    });
+
+    await db.setting.upsert({
+      where: { key: 'invoice_sequence' },
+      update: { value: { year: 2026, month: 12, lastNumber: 0 } },
+      create: {
+        key: 'invoice_sequence',
+        value: { year: 2026, month: 12, lastNumber: 0 },
+        description: 'Invoice sequence for payments tests',
       },
     });
   });
@@ -166,6 +209,19 @@ describe('Payments + Invoice (M5)', () => {
   afterAll(async () => {
     mockPaymentHook.clear();
     await cleanupEmails([USER_A_EMAIL, USER_B_EMAIL, ADMIN_EMAIL]);
+    if (originalCutOff !== null) {
+      await db.setting.upsert({
+        where: { key: "cut_off_time" },
+        update: { value: originalCutOff },
+        create: {
+          key: "cut_off_time",
+          value: originalCutOff,
+          description: "cut-off pemesanan harian (WIB)",
+        },
+      });
+    } else {
+      await db.setting.deleteMany({ where: { key: "cut_off_time" } });
+    }
     await db.$disconnect();
   });
 
@@ -360,13 +416,15 @@ describe('Payments + Invoice (M5)', () => {
         select: { id: true, amount: true, status: true, providerRef: true },
       });
       expect(paymentB).not.toBeNull();
-      mockPaymentHook.setPaid(paymentB!.providerRef);
+      const ref = paymentB?.providerRef;
+      if (!ref) throw new Error('providerRef paymentB kosong');
+      mockPaymentHook.setPaid(ref);
       const eventObj = {
         event_id: 'evt-amount-mismatch-001',
         event_type: 'payment.paid',
         order_id: testState.orderBPendingId,
         amount: 999999,
-        provider_ref: paymentB!.providerRef,
+        provider_ref: ref,
         status: 'PAID',
       };
       const res = await postWebhook(eventObj);
@@ -412,13 +470,13 @@ describe('Payments + Invoice (M5)', () => {
     it('download dengan signed URL valid → 200 PDF', async () => {
       const invRes = await getAuth(`/api/v1/orders/${testState.orderAId}/invoice`, testState.userAAccessToken);
       const invoice = invRes.body as { id: string };
-      const { url, token, exp } = makeSignedUrl(invoice.id);
+      const { url, token, expiresAt } = makeSignedUrl(invoice.id);
       expect(url).toContain(`/invoices/${invoice.id}/download`);
       const res = await request('GET', url);
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toBe('application/pdf');
       expect(token).toBeTruthy();
-      expect(exp).toBeGreaterThan(Date.now());
+      expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
     });
   });
 });
