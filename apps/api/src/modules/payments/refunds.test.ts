@@ -1,0 +1,546 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { PrismaClient } from '@lokala/db';
+
+const db = new PrismaClient();
+let app: { fetch: (request: Request) => Response | Promise<Response> };
+
+const USER_EMAIL = 'refund-test-user@example.com';
+const ADMIN_EMAIL = 'refund-test-admin@example.com';
+const TEST_PASSWORD = 'TestPassword123!';
+
+const testState: {
+  userAAccessToken?: string;
+  adminAccessToken?: string;
+  packageId?: string;
+  orderId?: string;
+  dayId1?: string;
+  dayId2?: string;
+  refundId?: string;
+} = {};
+
+async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: unknown; headers: Headers }> {
+  const init: RequestInit = { method, headers: { 'Content-Type': 'application/json', ...headers } };
+  if (body !== undefined) init.body = typeof body === 'string' ? body : JSON.stringify(body);
+  const res = await app.fetch(new Request(`http://localhost${path}`, init));
+  const contentType = res.headers.get('content-type') ?? '';
+  const parsed = contentType.includes('application/json') ? await res.json() : await res.text();
+  return { status: res.status, body: parsed, headers: res.headers };
+}
+
+async function postAuth(path: string, body: unknown, token?: string, headers?: Record<string, string>) {
+  return request('POST', path, body, { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers });
+}
+
+async function patchAuth(path: string, body: unknown, token?: string) {
+  return request('PATCH', path, body, token ? { Authorization: `Bearer ${token}` } : {});
+}
+
+async function getAuth(path: string, token?: string) {
+  const h: Record<string, string> = {};
+  if (token) h.Authorization = `Bearer ${token}`;
+  return request('GET', path, undefined, h);
+}
+
+async function login(email: string, password: string) {
+  return postAuth('/api/v1/login', { email, password });
+}
+
+async function cleanupEmails(emails: string[]): Promise<void> {
+  for (const email of emails) {
+    await db.refreshToken.deleteMany({ where: { user: { email } } });
+    await db.user.deleteMany({ where: { email } });
+  }
+  await db.refundItem.deleteMany({});
+  await db.refund.deleteMany({ where: { idempotencyKey: { startsWith: 'refund-test-' } } });
+  await db.orderDay.deleteMany({ where: { order: { weeklyPackageId: { startsWith: 'refund-test-' } } } });
+  await db.order.deleteMany({ where: { weeklyPackageId: { startsWith: 'refund-test-' } } });
+  await db.payment.deleteMany({ where: { order: { weeklyPackageId: { startsWith: 'refund-test-' } } } });
+  await db.paymentEvent.deleteMany({ where: { payment: { order: { weeklyPackageId: { startsWith: 'refund-test-' } } } } });
+  await db.invoice.deleteMany({ where: { order: { weeklyPackageId: { startsWith: 'refund-test-' } } } });
+  await db.packageItem.deleteMany({});
+  await db.packageDay.deleteMany({});
+  await db.weeklyPackage.deleteMany({ where: { id: { startsWith: 'refund-test-' } } });
+  await db.auditLog.deleteMany({});
+  await db.statusLog.deleteMany({});
+}
+
+describe('Refund (M6)', () => {
+  beforeAll(async () => {
+    process.env.JWT_ACCESS_SECRET = 'test-access-secret-32-chars!!';
+    process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-32-chars!!';
+    process.env.PAYMENT_PROVIDER = 'mock';
+
+    const mod = await import('../../index');
+    app = mod.app;
+
+    await cleanupEmails([USER_EMAIL, ADMIN_EMAIL]);
+
+    const { hashPassword } = await import('../../lib/auth');
+    const passwordHash = await hashPassword(TEST_PASSWORD);
+
+    await db.user.create({ data: { email: USER_EMAIL, passwordHash, role: 'USER' } });
+    await db.user.create({ data: { email: ADMIN_EMAIL, passwordHash, role: 'ADMIN' } });
+
+    const resUser = await login(USER_EMAIL, TEST_PASSWORD);
+    expect(resUser.status).toBe(200);
+    testState.userAAccessToken = (resUser.body as { accessToken: string }).accessToken;
+
+    const resAdmin = await login(ADMIN_EMAIL, TEST_PASSWORD);
+    expect(resAdmin.status).toBe(200);
+    testState.adminAccessToken = (resAdmin.body as { accessToken: string }).accessToken;
+
+    const now = Date.now();
+    const weekStart = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const weekEnd = new Date(now + 5 * 24 * 60 * 60 * 1000).toISOString();
+
+    const pkg = await db.weeklyPackage.create({
+      data: {
+        id: 'refund-test-package-001',
+        name: 'refund-test-paket',
+        price: 100000,
+        isPublished: true,
+        weekStart: new Date(weekStart),
+        weekEnd: new Date(weekEnd),
+        deliveryDays: 7,
+        packageDays: {
+          create: [
+            {
+              dayOfWeek: 1,
+              menuName: 'Menu Senin',
+              packageItems: { create: [{ menuItemName: 'Nasi', itemPrice: 50000 }] },
+            },
+            {
+              dayOfWeek: 2,
+              menuName: 'Menu Selasa',
+              packageItems: { create: [{ menuItemName: 'Nasi', itemPrice: 50000 }] },
+            },
+          ],
+        },
+      },
+    });
+    testState.packageId = pkg.id;
+    const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+    if (!user) throw new Error('User tidak ditemukan');
+
+    const order = await db.order.create({
+      data: {
+        userId: user.id,
+        weeklyPackageId: pkg.id,
+        status: 'PAID',
+        totalAmount: 100000,
+        deliveryFee: 0,
+        weekStart: new Date(weekStart),
+        weekEnd: new Date(weekEnd),
+        orderDays: {
+          create: [
+            { dayOfWeek: 1, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 },
+            { dayOfWeek: 2, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 },
+          ],
+        },
+      },
+      include: { orderDays: true },
+    });
+    testState.orderId = order.id;
+    testState.dayId1 = order.orderDays[0].id;
+    testState.dayId2 = order.orderDays[1].id;
+
+    await db.payment.create({
+      data: {
+        orderId: order.id,
+        method: 'QRIS',
+        status: 'PAID',
+        amount: 100000,
+        providerRef: 'refund-test-provider-ref',
+        paidAt: new Date(),
+      },
+    });
+  });
+  describe('POST /orders/:id/days/:dayId/cancel (USER)', () => {
+    it('201 ajukan pembatalan hari 1 → REFUND REQUESTED, OrderDay CANCEL_PENDING', async () => {
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderId}/days/${testState.dayId1}/cancel`,
+        { reason: 'Dirubah rencana' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(201);
+      const body = res.body as { id: string; status: string; amount: number; rfdNo: string | null };
+      expect(body.status).toBe('REQUESTED');
+      expect(body.amount).toBe(50000);
+      expect(body.rfdNo).toBeNull();
+      testState.refundId = body.id;
+
+      const orderDay = await db.orderDay.findUnique({ where: { id: testState.dayId1 } });
+      expect(orderDay!.status).toBe('CANCEL_PENDING');
+      const refund = await db.refund.findUnique({ where: { id: body.id } });
+      expect(refund!.status).toBe('REQUESTED');
+      expect(refund!.idempotencyKey).toBeTruthy();
+    });
+
+    it('409 hari yang sama tidak bisa dire refund dua kali', async () => {
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderId}/days/${testState.dayId1}/cancel`,
+        { reason: 'Lagi' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(409);
+      expect((res.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+    });
+
+    it('404 order tidak ditemukan / bukan milik user', async () => {
+      const res = await postAuth(
+        '/api/v1/orders/non-existent-id/days/dummy-day/cancel',
+        { reason: 'x' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(404);
+    });
+
+    it('401 tanpa token', async () => {
+      const res = await postAuth(
+        `/api/v1/orders/${testState.orderId}/days/${testState.dayId2}/cancel`,
+        { reason: 'x' },
+      );
+      expect(res.status).toBe(401);
+    });
+
+    it('403 USER tidak bisa mengakses endpoint admin refund', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: 'dummy', action: 'APPROVE' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+  });
+
+  describe('PATCH /admin/refunds (ADMIN)', () => {
+    it('200 ADMIN APPROVE refund → refund APPROVED, OrderDay CANCELLED', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: testState.refundId, action: 'APPROVE', adminNote: 'Disetujui' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as { id: string; status: string; action: string };
+      expect(body.status).toBe('APPROVED');
+      expect(body.action).toBe('APPROVE');
+
+      const orderDay = await db.orderDay.findUnique({ where: { id: testState.dayId1 } });
+      expect(orderDay!.status).toBe('CANCELLED');
+
+      const refund = await db.refund.findUnique({ where: { id: testState.refundId } });
+      expect(refund!.status).toBe('APPROVED');
+      expect(refund!.adminId).toBeTruthy();
+    });
+
+    it('409 APPROVE refund yang sudah APPROVED', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: testState.refundId, action: 'APPROVE' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(409);
+    });
+
+    it('404 refund tidak ditemukan', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: 'non-existent-refund-id', action: 'APPROVE' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(404);
+    });
+  });
+  describe('GET /admin/refunds (ADMIN)', () => {
+    it('200 daftar semua refund', async () => {
+      const res = await getAuth('/api/v1/admin/refunds', testState.adminAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as Array<{ id: string; status: string; rfdNo: string | null }>;
+      expect(Array.isArray(body)).toBe(true);
+      expect(body.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('PROCESS manual (ADMIN) + batasan dana', () => {
+    it('200 PROCESS refund APPROVED → REFUNDED, rfdNo cocok RFD/YYYY/MM/NNNNNN', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+
+      const now = Date.now();
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: testState.packageId!,
+          status: 'PAID',
+          totalAmount: 100000,
+          deliveryFee: 0,
+          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [
+              { dayOfWeek: 3, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 },
+              { dayOfWeek: 4, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayId3 = order.orderDays[0].id;
+      const dayId4 = order.orderDays[1].id;
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 100000,
+          providerRef: 'refund-test-provider-ref-2',
+          paidAt: new Date(),
+        },
+      });
+
+      const cancelRes = await postAuth(
+        `/api/v1/orders/${order.id}/days/${dayId3}/cancel`,
+        { reason: 'Manual refund' },
+        testState.userAAccessToken,
+      );
+      expect(cancelRes.status).toBe(201);
+      const refundId3 = (cancelRes.body as { id: string }).id;
+
+      const approveRes = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: refundId3, action: 'APPROVE' },
+        testState.adminAccessToken,
+      );
+      expect(approveRes.status).toBe(200);
+
+      const processRes = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: refundId3, action: 'PROCESS', referenceNumber: 'MANUAL-REF-001' },
+        testState.adminAccessToken,
+      );
+      expect(processRes.status).toBe(200);
+      const body = processRes.body as { status: string; rfdNo: string | null; paymentStatus: string };
+      expect(body.status).toBe('REFUNDED');
+      expect(body.rfdNo).toMatch(/^RFD\/\d{4}\/\d{2}\/\d{6}$/);
+      expect(['PARTIALLY_REFUNDED', 'REFUNDED']).toContain(body.paymentStatus);
+
+      const refund = await db.refund.findUnique({ where: { id: refundId3 } });
+      expect(refund!.gatewayRef).toBe('MANUAL-REF-001');
+      expect(refund!.processedAt).not.toBeNull();
+      expect(refund!.rfdNo).toBe(body.rfdNo);
+
+      const od3 = await db.orderDay.findUnique({ where: { id: dayId3 } });
+      expect(od3!.status).toBe('CANCELLED');
+
+      const od4 = await db.orderDay.findUnique({ where: { id: dayId4 } });
+      expect(od4!.status).toBe('SCHEDULED');
+    });
+    it('400 PROCESS tanpa referenceNumber', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+
+      const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL } });
+      if (!admin) throw new Error('Admin tidak ditemukan');
+
+      const now = Date.now();
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: testState.packageId!,
+          status: 'PAID',
+          totalAmount: 50000,
+          deliveryFee: 0,
+          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [{ dayOfWeek: 5, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 }],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayId5 = order.orderDays[0].id;
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 50000,
+          providerRef: 'refund-test-provider-ref-3',
+          paidAt: new Date(),
+        },
+      });
+
+      const refund = await db.refund.create({
+        data: {
+          orderDayId: dayId5,
+          userId: user.id,
+          status: 'APPROVED',
+          amount: 50000,
+          idempotencyKey: 'refund-test-approve-only',
+          adminId: admin.id,
+        },
+      });
+
+      const res = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: refund.id, action: 'PROCESS' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('409 total refund melebihi dana dibayar (row lock)', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+
+      const now = Date.now();
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: testState.packageId!,
+          status: 'PAID',
+          totalAmount: 50000,
+          deliveryFee: 0,
+          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [
+              { dayOfWeek: 6, status: 'SCHEDULED', dayPrice: 30000, deliveryFee: 0 },
+              { dayOfWeek: 7, status: 'SCHEDULED', dayPrice: 30000, deliveryFee: 0 },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayId6 = order.orderDays[0].id;
+      const dayId7 = order.orderDays[1].id;
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 50000,
+          providerRef: 'refund-test-provider-ref-4',
+          paidAt: new Date(),
+        },
+      });
+
+      const r1 = await db.refund.create({
+        data: {
+          orderDayId: dayId6,
+          userId: user.id,
+          status: 'REQUESTED',
+          amount: 30000,
+          idempotencyKey: 'refund-test-concurrent-1',
+        },
+      });
+      const r2 = await db.refund.create({
+        data: {
+          orderDayId: dayId7,
+          userId: user.id,
+          status: 'REQUESTED',
+          amount: 30000,
+          idempotencyKey: 'refund-test-concurrent-2',
+        },
+      });
+
+      const res1 = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: r1.id, action: 'APPROVE' },
+        testState.adminAccessToken,
+      );
+      expect(res1.status).toBe(200);
+
+      const res2 = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: r2.id, action: 'APPROVE' },
+        testState.adminAccessToken,
+      );
+      expect(res2.status).toBe(409);
+      expect((res2.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+    });
+    it('200 dua approve konkuren tidak melebihi dana (total tepat = paid)', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+
+      const now = Date.now();
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: testState.packageId!,
+          status: 'PAID',
+          totalAmount: 100000,
+          deliveryFee: 0,
+          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [
+              { dayOfWeek: 6, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 },
+              { dayOfWeek: 7, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayIdA = order.orderDays[0].id;
+      const dayIdB = order.orderDays[1].id;
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 100000,
+          providerRef: 'refund-test-provider-ref-5',
+          paidAt: new Date(),
+        },
+      });
+
+      const rA = await db.refund.create({
+        data: {
+          orderDayId: dayIdA,
+          userId: user.id,
+          status: 'REQUESTED',
+          amount: 50000,
+          idempotencyKey: 'refund-test-concurrent-a',
+        },
+      });
+      const rB = await db.refund.create({
+        data: {
+          orderDayId: dayIdB,
+          userId: user.id,
+          status: 'REQUESTED',
+          amount: 50000,
+          idempotencyKey: 'refund-test-concurrent-b',
+        },
+      });
+
+      const results = await Promise.all([
+        patchAuth('/api/v1/admin/refunds', { refundId: rA.id, action: 'APPROVE' }, testState.adminAccessToken),
+        patchAuth('/api/v1/admin/refunds', { refundId: rB.id, action: 'APPROVE' }, testState.adminAccessToken),
+      ]);
+      expect(results[0].status).toBe(200);
+      expect(results[1].status).toBe(200);
+
+      const odA = await db.orderDay.findUnique({ where: { id: dayIdA } });
+      const odB = await db.orderDay.findUnique({ where: { id: dayIdB } });
+      expect(odA!.status).toBe('CANCELLED');
+      expect(odB!.status).toBe('CANCELLED');
+    });
+  });
+
+  afterAll(async () => {
+    await cleanupEmails([USER_EMAIL, ADMIN_EMAIL]);
+    await db.$disconnect();
+  });
+});

@@ -7,6 +7,7 @@ import ordersRoute from './modules/orders/orders.route';
 import paymentsRoute from './modules/payments/payments.route';
 import webhookRoute from './modules/payments/webhook.route';
 import invoiceRoute from './modules/payments/invoice.route';
+import refundsRoute from './modules/payments/refunds.route';
 
 const app = new Hono();
 
@@ -25,6 +26,7 @@ app.route('/api/v1', paymentsRoute);
 // Kami pasang di /api/v1/webhooks/payment agar konsisten; gateway memanggil path itu.
 app.route('/api/v1', webhookRoute);
 app.route('/api/v1', invoiceRoute);
+app.route('/api/v1', refundsRoute);
 
 export default app;
 export { app };

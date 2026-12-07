@@ -1,0 +1,234 @@
+// Refund routes (M6).
+// POST /orders/:id/days/:dayId/cancel (USER)
+// GET /admin/refunds  +  PATCH /admin/refunds (ADMIN)
+// Source of truth: docs/PRD.md §7 (refund), skill refund-flow.
+import { Hono } from 'hono';
+import { z } from 'zod';
+import {
+  CancelDayRequestSchema,
+  RefundActionSchema,
+} from '@lokala/shared';
+import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
+import { requestCancelDay, processRefund, listRefunds } from '../../lib/refund-service';
+
+const app = new Hono<{ Variables: AuthVariables }>();
+
+function validateBody<T>(
+  schema: z.ZodType<T>,
+  body: unknown,
+): { ok: true; data: T } | { ok: false; message: string } {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    return { ok: false, message: result.error.issues[0]?.message ?? 'Input tidak valid' };
+  }
+  return { ok: true, data: result.data };
+}
+
+async function parseJson(c: { req: { json: () => unknown } }): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    return {};
+  }
+}
+
+app.onError((err, c) => {
+  return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
+});
+
+function toRefundResponse(refund: {
+  id: string;
+  status: string;
+  amount: number;
+  rfdNo: string | null;
+  gatewayRef: string | null;
+  processedAt: Date | null;
+  createdAt: Date;
+}) {
+  return {
+    id: refund.id,
+    status: refund.status,
+    amount: refund.amount,
+    rfdNo: refund.rfdNo,
+    gatewayRef: refund.gatewayRef,
+    processedAt: refund.processedAt ? refund.processedAt.toISOString() : null,
+    createdAt: refund.createdAt.toISOString(),
+  };
+}
+
+function toRefundListItem(refund: {
+  id: string;
+  status: string;
+  amount: number;
+  rfdNo: string | null;
+  gatewayRef: string | null;
+  processedAt: Date | null;
+  createdAt: Date;
+  orderDay: {
+    id: string;
+    dayOfWeek: number;
+    status: string;
+    order: { id: string; userId: string; status: string };
+  };
+  user: { id: string; email: string; role: string };
+  admin: { id: string; email: string; role: string } | null;
+}) {
+  return {
+    id: refund.id,
+    status: refund.status,
+    amount: refund.amount,
+    rfdNo: refund.rfdNo,
+    gatewayRef: refund.gatewayRef,
+    processedAt: refund.processedAt ? refund.processedAt.toISOString() : null,
+    createdAt: refund.createdAt.toISOString(),
+    orderDay: refund.orderDay,
+    user: refund.user,
+    admin: refund.admin,
+  };
+}
+
+// ---- POST /api/v1/orders/:id/days/:dayId/cancel (USER: ajukan pembatalan per hari) ----
+app.post(
+  '/orders/:id/days/:dayId/cancel',
+  requireAuth,
+  requireRole('USER'),
+  async (c) => {
+    const { id: orderId, dayId } = c.req.param();
+    const { id: userId } = c.get('user');
+
+    const validation = validateBody(CancelDayRequestSchema, await parseJson(c));
+    if (!validation.ok) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: validation.message } }, 400);
+    }
+
+    try {
+      const refund = await requestCancelDay({
+        orderId,
+        dayId,
+        userId,
+        reason: validation.data.reason ?? null,
+      });
+      return c.json(toRefundResponse(refund), 201);
+    } catch (err: any) {
+      const code = err.message;
+      if (code === 'ORDER_NOT_FOUND' || code === 'ORDER_NOT_OWNED' || code === 'ORDER_DAY_NOT_FOUND') {
+        return c.json(
+          { error: { code: 'NOT_FOUND', message: 'Pesanan atau hari pesanan tidak ditemukan' } },
+          404,
+        );
+      }
+      if (code === 'ORDER_NOT_PAID' || code === 'PAYMENT_NOT_PAID') {
+        return c.json(
+          { error: { code: 'CONFLICT', message: 'Pesanan belum lunas, tidak dapat diajukan pembatalan' } },
+          409,
+        );
+      }
+      if (code === 'ORDER_DAY_NOT_ELIGIBLE') {
+        return c.json(
+          {
+            error: {
+              code: 'CONFLICT',
+              message: 'Hari pesanan tidak dapat dibatalkan (sudah dalam produksi atau selesai)',
+            },
+          },
+          409,
+        );
+      }
+      if (code === 'REFUND_ALREADY_EXISTS') {
+        return c.json(
+          { error: { code: 'CONFLICT', message: 'Pengajuan pembatalan untuk hari ini sudah ada' } },
+          409,
+        );
+      }
+      if (code === 'INVALID_AMOUNT') {
+        return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Nominal refund tidak valid' } }, 400);
+      }
+      return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
+    }
+  },
+);
+
+// ---- GET /api/v1/admin/refunds (ADMIN: daftar semua refund) ----
+app.get(
+  '/admin/refunds',
+  requireAuth,
+  requireRole('ADMIN'),
+  async (c) => {
+    const refunds = await listRefunds();
+    return c.json(refunds.map(toRefundListItem), 200);
+  },
+);
+
+// ---- PATCH /api/v1/admin/refunds (ADMIN: setujui / tolak / proses) ----
+app.patch(
+  '/admin/refunds',
+  requireAuth,
+  requireRole('ADMIN'),
+  async (c) => {
+    const { id: adminId } = c.get('user');
+
+    const validation = validateBody(RefundActionSchema, await parseJson(c));
+    if (!validation.ok) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: validation.message } }, 400);
+    }
+    const input = validation.data;
+
+    try {
+      const result = await processRefund({
+        refundId: input.refundId,
+        action: input.action,
+        adminId,
+        adminNote: input.adminNote ?? null,
+        referenceNumber: input.referenceNumber ?? null,
+        rejectionReason: input.rejectionReason ?? null,
+      });
+
+      const response: Record<string, unknown> = {
+        id: (result.refund as { id: string }).id,
+        status: (result.refund as { status: string }).status,
+        action: result.action,
+      };
+      if (result.action === 'PROCESS') {
+        response['rfdNo'] = result.rfdNo;
+        response['paymentStatus'] = result.paymentStatus;
+      }
+      return c.json(response, 200);
+    } catch (err: any) {
+      const code = err.message;
+      if (code === 'REFUND_NOT_FOUND') {
+        return c.json({ error: { code: 'NOT_FOUND', message: 'Refund tidak ditemukan' } }, 404);
+      }
+      if (code === 'REFUND_NOT_REQUESTED' || code === 'REFUND_NOT_APPROVED') {
+        return c.json(
+          { error: { code: 'CONFLICT', message: 'Refund tidak dalam status yang sesuai untuk aksi ini' } },
+          409,
+        );
+      }
+      if (code === 'REFUND_EXCEEDS_PAID_AMOUNT') {
+        return c.json(
+          { error: { code: 'CONFLICT', message: 'Total refund melebihi dana yang dibayar' } },
+          409,
+        );
+      }
+      if (code === 'REJECTION_REASON_REQUIRED') {
+        return c.json(
+          { error: { code: 'VALIDATION_ERROR', message: 'Alasan penolakan wajib diisi' } },
+          400,
+        );
+      }
+      if (code === 'REFERENCE_NUMBER_REQUIRED') {
+        return c.json(
+          { error: { code: 'VALIDATION_ERROR', message: 'Nomor referensi wajib diisi untuk proses manual' } },
+          400,
+        );
+      }
+      if (code === 'INVALID_REFUND_ACTION' || code === 'PAYMENT_NOT_FOUND') {
+        return c.json({ error: { code: 'CONFLICT', message: 'Aksi refund tidak valid' } }, 400);
+      }
+      return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
+    }
+  },
+);
+
+export default app;
+export { app };
