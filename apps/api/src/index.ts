@@ -9,6 +9,7 @@ import webhookRoute from './modules/payments/webhook.route';
 import invoiceRoute from './modules/payments/invoice.route';
 import refundsRoute from './modules/payments/refunds.route';
 import chefRoute from './modules/chef/chef.route';
+import assignmentsRoute from './modules/assignments/assignments.route';
 
 const app = new Hono();
 
@@ -29,6 +30,7 @@ app.route('/api/v1', webhookRoute);
 app.route('/api/v1', invoiceRoute);
 app.route('/api/v1', refundsRoute);
 app.route('/api/v1', chefRoute);
+app.route('/api/v1', assignmentsRoute);
 
 export default app;
 export { app };

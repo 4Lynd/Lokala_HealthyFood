@@ -44,6 +44,9 @@ importers:
       '@lokala/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lokala/routing':
+        specifier: workspace:*
+        version: link:../../packages/routing
       '@lokala/shared':
         specifier: workspace:*
         version: link:../../packages/shared

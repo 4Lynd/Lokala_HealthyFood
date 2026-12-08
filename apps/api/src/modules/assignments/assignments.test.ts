@@ -1,0 +1,569 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { PrismaClient } from '@lokala/db';
+import { hashPassword } from '../../lib/auth';
+
+const db = new PrismaClient();
+let app: { fetch: (request: Request) => Response | Promise<Response> };
+
+const ADMIN_EMAIL = 'assign-test-admin@example.com';
+const USER_EMAIL = 'assign-test-user@example.com';
+const CHEF_EMAIL = 'assign-test-chef@example.com';
+const COURIER_EMAIL = 'assign-test-courier@example.com';
+const TEST_PASSWORD = 'TestPassword123!';
+
+interface TestState {
+  adminAccessToken?: string;
+  userAccessToken?: string;
+  chefAccessToken?: string;
+  courierAccessToken?: string;
+  courierId?: string;
+  adminId?: string;
+  orderPaidDayId?: string;
+  orderPendingDayId?: string;
+  orderCancelledDayId?: string;
+  orderCancelPendingDayId?: string;
+  assignmentId?: string;
+}
+
+const testState: TestState = {};
+
+async function cleanupEmails(emails: string[]): Promise<void> {
+  for (const email of emails) {
+    await db.refreshToken.deleteMany({ where: { user: { email } } });
+    await db.user.deleteMany({ where: { email } });
+  }
+  await db.courierAssignment.deleteMany({});
+  await db.tripStop.deleteMany({});
+  await db.trip.deleteMany({});
+  await db.orderDay.deleteMany({ where: { order: { weeklyPackageId: { startsWith: 'assign-test-' } } } });
+  await db.order.deleteMany({ where: { weeklyPackageId: { startsWith: 'assign-test-' } } });
+  await db.packageItem.deleteMany({ where: { packageDay: { weeklyPackageId: { startsWith: 'assign-test-' } } } });
+  await db.packageDay.deleteMany({ where: { weeklyPackageId: { startsWith: 'assign-test-' } } });
+  await db.weeklyPackage.deleteMany({ where: { id: { startsWith: 'assign-test-' } } });
+  await db.address.deleteMany({ where: { user: { email: { in: emails } } } });
+  await db.auditLog.deleteMany({ where: { action: { in: ['ASSIGNMENT_CREATE', 'ASSIGNMENT_UPDATE'] } } });
+  await db.statusLog.deleteMany({});
+}
+
+async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: unknown; headers: Headers }> {
+  const init: RequestInit = {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const res = await app.fetch(new Request(`http://localhost${path}`, init));
+  const contentType = res.headers.get('content-type') ?? '';
+  const parsed =
+    contentType.includes('application/json') ? await res.json() : await res.text();
+  return { status: res.status, body: parsed, headers: res.headers };
+}
+
+async function postAuth(path: string, body: unknown, token?: string) {
+  return request('POST', path, body, token ? { Authorization: `Bearer ${token}` } : {});
+}
+
+async function patchAuth(path: string, body: unknown, token?: string) {
+  return request('PATCH', path, body, token ? { Authorization: `Bearer ${token}` } : {});
+}
+
+async function login(email: string, password: string) {
+  return postAuth('/api/v1/login', { email, password });
+}
+
+function makeUsers() {
+  return [
+    { email: ADMIN_EMAIL, role: 'ADMIN' as const },
+    { email: USER_EMAIL, role: 'USER' as const },
+    { email: CHEF_EMAIL, role: 'CHEF' as const },
+    { email: COURIER_EMAIL, role: 'COURIER' as const },
+  ];
+}
+
+describe('Admin assignments (M8)', () => {
+  beforeAll(async () => {
+    process.env.JWT_ACCESS_SECRET = 'test-access-secret-32-chars!!';
+    process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-32-chars!!';
+
+    const mod = await import('../../index');
+    app = mod.app;
+
+    await cleanupEmails([ADMIN_EMAIL, USER_EMAIL, CHEF_EMAIL, COURIER_EMAIL]);
+
+    const passwordHash = await hashPassword(TEST_PASSWORD);
+    for (const u of makeUsers()) {
+      await db.user.create({ data: { email: u.email, passwordHash, role: u.role, isActive: true } });
+    }
+
+    const tokens: Record<string, string> = {};
+    for (const email of [ADMIN_EMAIL, USER_EMAIL, CHEF_EMAIL, COURIER_EMAIL]) {
+      const res = await login(email, TEST_PASSWORD);
+      expect(res.status).toBe(200);
+      tokens[email] = (res.body as { accessToken: string }).accessToken;
+    }
+    testState.adminAccessToken = tokens[ADMIN_EMAIL];
+    testState.userAccessToken = tokens[USER_EMAIL];
+    testState.chefAccessToken = tokens[CHEF_EMAIL];
+    testState.courierAccessToken = tokens[COURIER_EMAIL];
+
+    const admin = await db.user.findUnique({ where: { email: ADMIN_EMAIL } });
+    const courier = await db.user.findUnique({ where: { email: COURIER_EMAIL } });
+    if (!admin || !courier) throw new Error('Admin atau courier tidak ditemukan');
+    testState.adminId = admin.id;
+    testState.courierId = courier.id;
+
+    const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+    if (!user) throw new Error('User tidak ditemukan');
+
+    await db.address.create({
+      data: {
+        userId: user.id,
+        label: 'Rumah',
+        street: 'Jl. Mawar No. 1',
+        city: 'Jakarta',
+        postalCode: '10000',
+        latitude: -6.21,
+        longitude: 106.81,
+        isDefault: true,
+      },
+    });
+
+    // Paket mingguan
+    const pkg = await db.weeklyPackage.create({
+      data: {
+        id: 'assign-test-package-001',
+        name: 'assign-test-paket',
+        price: 35000,
+        isPublished: true,
+        weekStart: new Date('2026-12-07T00:00:00Z'),
+        weekEnd: new Date('2026-12-13T23:59:59Z'),
+        deliveryDays: 7,
+        packageDays: {
+          create: [
+            {
+              dayOfWeek: 1,
+              menuName: 'Menu Senin',
+              packageItems: { create: [{ menuItemName: 'Nasi putih', itemPrice: 10000 }] },
+            },
+          ],
+        },
+      },
+    });
+
+    // Setting depot, sektor, kapasitas (dibutuhkan generate)
+    await db.setting.upsert({
+      where: { key: 'depot' },
+      update: {},
+      create: {
+        key: 'depot',
+        value: { name: 'Dapur Test', latitude: -6.2088, longitude: 106.8456 },
+        description: 'Titik dapur untuk test',
+      },
+    });
+    await db.setting.upsert({
+      where: { key: 'zone_sector_count' },
+      update: {},
+      create: { key: 'zone_sector_count', value: 4, description: 'Sektor untuk test' },
+    });
+    await db.setting.upsert({
+      where: { key: 'default_courier_capacity' },
+      update: {},
+      create: { key: 'default_courier_capacity', value: 20, description: 'Kapasitas untuk test' },
+    });
+
+    // Order PAID dengan order day SCHEDULED (harus masuk assign)
+    const orderPaid = await db.order.create({
+      data: {
+        userId: user.id,
+        weeklyPackageId: pkg.id,
+        status: 'PAID',
+        totalAmount: 35000,
+        deliveryFee: 0,
+        weekStart: new Date('2026-12-07T00:00:00Z'),
+        weekEnd: new Date('2026-12-13T23:59:59Z'),
+        orderDays: {
+          create: {
+            dayOfWeek: 1,
+            status: 'SCHEDULED',
+            dayPrice: 35000,
+            deliveryFee: 0,
+          },
+        },
+      },
+      include: { orderDays: true },
+    });
+    testState.orderPaidDayId = orderPaid.orderDays[0].id;
+
+    // Order PENDING_PAYMENT dengan order day SCHEDULED (tidak boleh masuk)
+    const orderPending = await db.order.create({
+      data: {
+        userId: user.id,
+        weeklyPackageId: pkg.id,
+        status: 'PENDING_PAYMENT',
+        totalAmount: 35000,
+        deliveryFee: 0,
+        weekStart: new Date('2026-12-07T00:00:00Z'),
+        weekEnd: new Date('2026-12-13T23:59:59Z'),
+        orderDays: {
+          create: {
+            dayOfWeek: 1,
+            status: 'SCHEDULED',
+            dayPrice: 35000,
+            deliveryFee: 0,
+          },
+        },
+      },
+      include: { orderDays: true },
+    });
+    testState.orderPendingDayId = orderPending.orderDays[0].id;
+
+    // Order PAID dengan order day CANCELLED (tidak boleh masuk)
+    const orderCancelled = await db.order.create({
+      data: {
+        userId: user.id,
+        weeklyPackageId: pkg.id,
+        status: 'PAID',
+        totalAmount: 35000,
+        deliveryFee: 0,
+        weekStart: new Date('2026-12-07T00:00:00Z'),
+        weekEnd: new Date('2026-12-13T23:59:59Z'),
+        orderDays: {
+          create: {
+            dayOfWeek: 1,
+            status: 'CANCELLED',
+            dayPrice: 35000,
+            deliveryFee: 0,
+          },
+        },
+      },
+      include: { orderDays: true },
+    });
+    testState.orderCancelledDayId = orderCancelled.orderDays[0].id;
+
+    // Order PAID dengan order day CANCEL_PENDING (tidak boleh masuk)
+    const orderCancelPending = await db.order.create({
+      data: {
+        userId: user.id,
+        weeklyPackageId: pkg.id,
+        status: 'PAID',
+        totalAmount: 35000,
+        deliveryFee: 0,
+        weekStart: new Date('2026-12-07T00:00:00Z'),
+        weekEnd: new Date('2026-12-13T23:59:59Z'),
+        orderDays: {
+          create: {
+            dayOfWeek: 1,
+            status: 'CANCEL_PENDING',
+            dayPrice: 35000,
+            deliveryFee: 0,
+          },
+        },
+      },
+      include: { orderDays: true },
+    });
+    testState.orderCancelPendingDayId = orderCancelPending.orderDays[0].id;
+
+    // Order PAID tanpa alamat (unassignable)
+    const userNoAddress = await db.user.create({
+      data: {
+        email: 'assign-test-user-noaddr@example.com',
+        passwordHash,
+        role: 'USER',
+        isActive: true,
+      },
+    });
+    await db.order.create({
+      data: {
+        userId: userNoAddress.id,
+        weeklyPackageId: pkg.id,
+        status: 'PAID',
+        totalAmount: 35000,
+        deliveryFee: 0,
+        weekStart: new Date('2026-12-07T00:00:00Z'),
+        weekEnd: new Date('2026-12-13T23:59:59Z'),
+        orderDays: {
+          create: {
+            dayOfWeek: 1,
+            status: 'SCHEDULED',
+            dayPrice: 35000,
+            deliveryFee: 0,
+          },
+        },
+      },
+      include: { orderDays: true },
+    });
+  });
+
+  afterAll(async () => {
+    await cleanupEmails([
+      ADMIN_EMAIL,
+      USER_EMAIL,
+      CHEF_EMAIL,
+      COURIER_EMAIL,
+      'assign-test-user-noaddr@example.com',
+    ]);
+    await db.$disconnect();
+  });
+
+  describe('POST /admin/assignments/generate', () => {
+    it('tanpa token -> 401', async () => {
+      const res = await postAuth('/api/v1/admin/assignments/generate', { date: '2026-12-07' });
+      expect(res.status).toBe(401);
+    });
+
+    it('peran USER -> 403', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.userAccessToken,
+      );
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+
+    it('peran CHEF -> 403', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.chefAccessToken,
+      );
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+
+    it('peran COURIER -> 403', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.courierAccessToken,
+      );
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+
+    it('tanpa body date -> 400', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        {},
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('format date salah -> 400', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '07-12-2026' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('tanggal tanpa order -> 200 hasil kosong', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-20' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        date: string;
+        totalAssignable: number;
+        totalUnassignable: number;
+        assignments: unknown[];
+      };
+      expect(body.date).toBe('2026-12-20');
+      expect(body.totalAssignable).toBe(0);
+      expect(body.totalUnassignable).toBe(0);
+      expect(body.assignments).toEqual([]);
+    });
+
+    it('hanya order PAID yang masuk (PENDING/CANCELLED/CANCEL_PENDING diabaikan)', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        date: string;
+        totalAssignable: number;
+        totalUnassignable: number;
+        assignments: Array<{
+          id: string;
+          orderDayId: string;
+          courierId: string;
+          unassignable: boolean;
+          courierEmail: string | null;
+        }>;
+      };
+      expect(body.date).toBe('2026-12-07');
+      // Hanya orderPaidDayId (1 assignable) + order no-address (1 unassignable)
+      expect(body.totalAssignable).toBe(1);
+      expect(body.totalUnassignable).toBe(1);
+
+      const assignable = body.assignments.find((a) => a.orderDayId === testState.orderPaidDayId);
+      expect(assignable).toBeDefined();
+      expect(assignable?.unassignable).toBe(false);
+      expect(assignable?.courierId).toBeDefined();
+      expect(assignable?.courierEmail).toBeDefined();
+
+      // PENDING, CANCELLED, CANCEL_PENDING tidak boleh ada
+      expect(body.assignments.find((a) => a.orderDayId === testState.orderPendingDayId)).toBeUndefined();
+      expect(body.assignments.find((a) => a.orderDayId === testState.orderCancelledDayId)).toBeUndefined();
+      expect(body.assignments.find((a) => a.orderDayId === testState.orderCancelPendingDayId)).toBeUndefined();
+
+      testState.assignmentId = assignable?.id;
+    });
+
+    it('generate dua kali tanggal sama tidak menggandakan penugasan', async () => {
+      const res1 = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.adminAccessToken,
+      );
+      expect(res1.status).toBe(200);
+
+      const res2 = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.adminAccessToken,
+      );
+      expect(res2.status).toBe(200);
+
+      const order = await db.order.findUnique({
+        where: { id: (await db.orderDay.findUnique({ where: { id: testState.orderPaidDayId } }))?.orderId ?? '' },
+      });
+      if (!order) throw new Error('Order tidak ditemukan');
+      const count = await db.courierAssignment.count({ where: { orderId: order.id } });
+      expect(count).toBe(1);
+    });
+
+    it('order tanpa alamat default/koordinat masuk unassignable, bukan error', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        totalUnassignable: number;
+        assignments: Array<{ orderDayId: string; unassignable: boolean; reason: string | null }>;
+      };
+      const unassignable = body.assignments.filter((a) => a.unassignable);
+      expect(unassignable.length).toBeGreaterThan(0);
+      const noAddr = unassignable.find((a) => a.reason?.includes('Alamat'));
+      expect(noAddr).toBeDefined();
+    });
+  });
+
+  describe('PATCH /admin/assignments/:id', () => {
+    it('tanpa token -> 401', async () => {
+      const res = await patchAuth('/api/v1/admin/assignments/some-id', { courierId: testState.courierId });
+      expect(res.status).toBe(401);
+    });
+
+    it('peran USER -> 403', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/assignments/some-id',
+        { courierId: testState.courierId },
+        testState.userAccessToken,
+      );
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+
+    it('id tidak ada -> 404', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/assignments/assignment-id-tidak-ada',
+        { courierId: testState.courierId },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(404);
+      expect((res.body as { error: { code: string } }).error.code).toBe('NOT_FOUND');
+    });
+
+    it('PATCH pindah kurir ke COURIER valid -> 200 + audit log', async () => {
+      const order = await db.order.findUnique({
+        where: { id: (await db.orderDay.findUnique({ where: { id: testState.orderPaidDayId } }))?.orderId ?? '' },
+      });
+      if (!order) throw new Error('Order tidak ditemukan');
+      const assignment = await db.courierAssignment.findFirst({ where: { orderId: order.id } });
+      if (!assignment) throw new Error('Assignment tidak ditemukan');
+      const assignmentId = assignment.id;
+
+      const res = await patchAuth(
+        `/api/v1/admin/assignments/${assignmentId}`,
+        { courierId: testState.courierId },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as { id: string; courierId: string; isManual: boolean };
+      expect(body.id).toBe(assignmentId);
+      expect(body.courierId).toBe(testState.courierId);
+      expect(body.isManual).toBe(true);
+
+      const updated = await db.courierAssignment.findUnique({ where: { id: assignmentId } });
+      expect(updated?.isManual).toBe(true);
+
+      const log = await db.auditLog.findFirst({
+        where: { entityType: 'CourierAssignment', entityId: assignmentId, action: 'ASSIGNMENT_UPDATE' },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(log).not.toBeNull();
+    });
+
+    it('PATCH pindah kurir ke non-COURIER -> 400', async () => {
+      const order = await db.order.findUnique({
+        where: { id: (await db.orderDay.findUnique({ where: { id: testState.orderPaidDayId } }))?.orderId ?? '' },
+      });
+      if (!order) throw new Error('Order tidak ditemukan');
+      const assignment = await db.courierAssignment.findFirst({ where: { orderId: order.id } });
+      if (!assignment) throw new Error('Assignment tidak ditemukan');
+      const assignmentId = assignment.id;
+
+      const res = await patchAuth(
+        `/api/v1/admin/assignments/${assignmentId}`,
+        { courierId: testState.adminId },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('generate ulang tidak timpa edit manual', async () => {
+      const order = await db.order.findUnique({
+        where: { id: (await db.orderDay.findUnique({ where: { id: testState.orderPaidDayId } }))?.orderId ?? '' },
+      });
+      if (!order) throw new Error('Order tidak ditemukan');
+      const assignment = await db.courierAssignment.findFirst({ where: { orderId: order.id } });
+      if (!assignment) throw new Error('Assignment tidak ditemukan');
+      const assignmentId = assignment.id;
+
+      // Pindah ke courier lain dan tandai manual
+      await db.courierAssignment.update({
+        where: { id: assignmentId },
+        data: { courierId: testState.courierId, isManual: true },
+      });
+
+      // Generate ulang tanggal yang sama
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: '2026-12-07' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+
+      const updated = await db.courierAssignment.findUnique({ where: { id: assignmentId } });
+      expect(updated?.isManual).toBe(true);
+      // courierId masih sama (tidak ditimpa)
+      expect(updated?.courierId).toBe(testState.courierId);
+    });
+  });
+});

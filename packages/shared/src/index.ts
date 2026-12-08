@@ -8,3 +8,4 @@ export * from './settings';
 export * from './orders';
 export * from './payments';
 export * from './chef';
+export * from './assignments';
