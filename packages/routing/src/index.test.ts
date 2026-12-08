@@ -6,6 +6,8 @@ import {
   sectorOf,
   clusterByCapacity,
   orderStops,
+  calculateDeliveryFee,
+  DELIVERY_FEE_BOUNDARY_EPSILON_KM,
   type RoutingPoint,
 } from './index';
 
@@ -275,6 +277,87 @@ describe('@lokala/routing', () => {
       const result = orderStops({ start: depot, points: [far, near] });
       expect(result.ordered[0].id).toBe('near');
       expect(result.ordered[1].id).toBe('far');
+    });
+  });
+
+  describe('calculateDeliveryFee', () => {
+    it('gratis bila jarak di dalam radius', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 5, freeRadiusKm: 10, feePerKm: 3000 }),
+      ).toBe(0);
+    });
+
+    it('gratis tepat di batas radius', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 10, freeRadiusKm: 10, feePerKm: 3000 }),
+      ).toBe(0);
+    });
+
+    it('kelebihan 1 km di atas radius => tarif x 1', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 11, freeRadiusKm: 10, feePerKm: 3000 }),
+      ).toBe(3000);
+    });
+
+    it('kelebihan 0,1 km dibulatkan ke atas => tarif x 1', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 10.1, freeRadiusKm: 10, feePerKm: 3000 }),
+      ).toBe(3000);
+    });
+
+    it('kelebihan 10,1 km dibulatkan ke atas => tarif x 11', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 20.1, freeRadiusKm: 10, feePerKm: 3000 }),
+      ).toBe(33000);
+    });
+
+    it('radius 0 membuat seluruh jarak kena tarif', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 2.5, freeRadiusKm: 0, feePerKm: 1000 }),
+      ).toBe(3000);
+    });
+
+    it('tarif 0 => ongkir 0 walau di luar radius', () => {
+      expect(
+        calculateDeliveryFee({ distanceKm: 50, freeRadiusKm: 10, feePerKm: 0 }),
+      ).toBe(0);
+    });
+
+    it('jarak non-finite => 0 (pemanggil wajib memvalidasi koordinat)', () => {
+      expect(
+        calculateDeliveryFee({
+          distanceKm: Number.NaN,
+          freeRadiusKm: 10,
+          feePerKm: 3000,
+        }),
+      ).toBe(0);
+    });
+
+    it('selisih sangat kecil di bawah epsilon tetap dianggap tepat di batas', () => {
+      expect(
+        calculateDeliveryFee({
+          distanceKm: 10 + DELIVERY_FEE_BOUNDARY_EPSILON_KM / 2,
+          freeRadiusKm: 10,
+          feePerKm: 3000,
+        }),
+      ).toBe(0);
+    });
+
+    it('galat floating point di atas bilangan bulat tidak menambah 1 km', () => {
+      // 12.000000000000002 - 10 = 2.0000000000000018 tetap dihitung 2 km.
+      expect(
+        calculateDeliveryFee({ distanceKm: 12.000000000000002, freeRadiusKm: 10, feePerKm: 3000 }),
+      ).toBe(6000);
+    });
+
+    it('selalu bilangan bulat rupiah', () => {
+      const fee = calculateDeliveryFee({
+        distanceKm: 12.345,
+        freeRadiusKm: 10,
+        feePerKm: 2750,
+      });
+      expect(Number.isInteger(fee)).toBe(true);
+      expect(fee).toBe(8250);
     });
   });
 });

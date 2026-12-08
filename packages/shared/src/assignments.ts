@@ -4,11 +4,15 @@
 // - PATCH /admin/assignments/:id : edit manual penugasan (pindah kurir / urutan stop).
 import { z } from 'zod';
 
+import { MealSlotSchema } from './packages';
+
 export const AssignmentGenerateBodySchema = z.object({
   date: z
     .string()
     .min(1, { message: 'Tanggal wajib diisi (YYYY-MM-DD)' })
     .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Format tanggal harus YYYY-MM-DD' }),
+  // Sesi yang di-generate. Kosong = kedua sesi (LUNCH dan DINNER) sekaligus.
+  slot: MealSlotSchema.optional().nullable(),
 });
 
 export type AssignmentGenerateInput = z.infer<
@@ -29,6 +33,10 @@ export const AssignmentItemSchema = z.object({
   courierId: z.string(),
   courierEmail: z.string().nullable(),
   dayOfWeek: z.number().int(),
+  // Sesi pengantaran: kapasitas kurir dihitung per jadwal (tanggal + sesi).
+  mealSlot: MealSlotSchema,
+  // Jumlah box pada sesi ini; 1 sesi = 1 stop, berapa pun box-nya.
+  quantity: z.number().int().positive(),
   status: z.string(),
   isManual: z.boolean(),
   unassignable: z.boolean(),
@@ -41,6 +49,7 @@ export const AssignmentGenerateResponseSchema = z.object({
   date: z.string(),
   totalAssignable: z.number().int().nonnegative(),
   totalUnassignable: z.number().int().nonnegative(),
+  totalBoxes: z.number().int().nonnegative(),
   assignments: z.array(AssignmentItemSchema),
 });
 

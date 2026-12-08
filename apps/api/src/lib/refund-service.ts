@@ -171,6 +171,8 @@ export async function requestCancelDay({
         id: true,
         orderId: true,
         dayOfWeek: true,
+        mealSlot: true,
+        quantity: true,
         status: true,
         dayPrice: true,
         deliveryFee: true,
@@ -195,7 +197,8 @@ export async function requestCancelDay({
       throw new Error('REFUND_ALREADY_EXISTS');
     }
 
-    const dayAmount = orderDay.dayPrice + orderDay.deliveryFee;
+    // Nominal refund per sesi = (harga per box x jumlah box) + ongkir sesi itu.
+    const dayAmount = orderDay.dayPrice * orderDay.quantity + orderDay.deliveryFee;
     if (!Number.isInteger(dayAmount) || dayAmount <= 0) {
       throw new Error('INVALID_AMOUNT');
     }
@@ -235,7 +238,9 @@ export async function requestCancelDay({
       data: {
         refundId: refund.id,
         dayOfWeek: orderDay.dayOfWeek,
-        dayAmount: orderDay.dayPrice,
+        // Rincian item = (harga per box x jumlah box) + ongkir sesi, agar jumlah
+        // item sama dengan Refund.amount (ongkir ikut dikembalikan).
+        dayAmount: orderDay.dayPrice * orderDay.quantity + orderDay.deliveryFee,
       },
     });
 

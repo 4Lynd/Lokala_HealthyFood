@@ -4,6 +4,7 @@
 // U-07 (lihat status dan riwayat sendiri), §5 (siklus status), §8 (geocoding).
 // All monetary values are integer rupiah; times are UTC.
 import { z } from 'zod';
+import { MealSlotSchema } from './packages';
 
 export const OrderStatusEnum = z.enum([
   'DRAFT',
@@ -54,19 +55,49 @@ export type AddressResponse = z.infer<typeof AddressResponseSchema>;
 
 // ---- Pesanan (U-04, U-06) ----
 
+// Batas jumlah box per sesi (satu sesi = satu kali antar, berapa pun box-nya).
+export const ORDER_DAY_MAX_QUANTITY = 20;
+
+export const OrderDayInputSchema = z.object({
+  dayOfWeek: z
+    .number()
+    .int({ message: 'Hari harus bilangan bulat' })
+    .min(1, { message: 'Hari minimal 1 (Senin)' })
+    .max(6, { message: 'Hari maksimal 6 (Sabtu)' }),
+  mealSlot: MealSlotSchema,
+  // Jumlah box pada sesi ini. 1 box berisi seluruh item menu sesi tersebut.
+  quantity: z
+    .number({ invalid_type_error: 'Jumlah box harus berupa angka' })
+    .int({ message: 'Jumlah box harus bilangan bulat' })
+    .min(1, { message: 'Jumlah box minimal 1' })
+    .max(ORDER_DAY_MAX_QUANTITY, {
+      message: `Jumlah box maksimal ${ORDER_DAY_MAX_QUANTITY} per sesi`,
+    })
+    .default(1),
+});
+
 export const OrderCreateSchema = z.object({
   weeklyPackageId: z
     .string()
     .min(1, { message: 'Paket mingguan wajib dipilih' }),
-  dayOfWeek: z
-    .array(
-      z
-        .number()
-        .int({ message: 'Hari harus bilangan bulat' })
-        .min(1, { message: 'Hari minimal 1 (Senin)' })
-        .max(7, { message: 'Hari maksimal 7 (Minggu)' }),
-    )
-    .min(1, { message: 'Minimal satu hari harus dipilih' }),
+  days: z
+    .array(OrderDayInputSchema)
+    .min(1, { message: 'Minimal satu hari harus dipilih' })
+    .refine(
+      (days) => {
+        const keys = new Set<string>();
+        for (const d of days) {
+          const key = `${d.dayOfWeek}-${d.mealSlot}`;
+          if (keys.has(key)) return false;
+          keys.add(key);
+        }
+        return true;
+      },
+      {
+        message: 'Hari dan sesi tidak boleh duplikat',
+        path: ['days'],
+      },
+    ),
 });
 
 export const OrderResponseSchema = z.object({
@@ -82,7 +113,9 @@ export const OrderResponseSchema = z.object({
     z.object({
       id: z.string(),
       dayOfWeek: z.number(),
+      mealSlot: MealSlotSchema,
       status: OrderDayStatusEnum,
+      quantity: z.number(),
       dayPrice: z.number(),
       deliveryFee: z.number(),
       note: z.string().nullable(),

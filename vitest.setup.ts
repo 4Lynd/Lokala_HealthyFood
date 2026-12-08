@@ -14,6 +14,10 @@ if (existsSync(envFile)) {
   }
 }
 
+// Test selalu berjalan dengan NODE_ENV=test agar override rate-limit khusus test
+// (header x-rate-limit-key) aktif, apa pun NODE_ENV yang di-export di shell.
+process.env.NODE_ENV = 'test';
+
 const url = process.env.TEST_DATABASE_URL;
 if (!url) {
   throw new Error('TEST_DATABASE_URL belum diatur. Buat file .env.test (lihat .env.example).');

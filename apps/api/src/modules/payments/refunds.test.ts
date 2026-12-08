@@ -191,6 +191,123 @@ describe('Refund (M6)', () => {
       expect((res.body as { error: { code: string } }).error.code).toBe('CONFLICT');
     });
 
+    it('201 nominal refund = dayPrice + deliveryFee sesi itu', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const packageId = testState.packageId;
+      if (!packageId) throw new Error('Paket test belum dibuat');
+
+      const now = Date.now();
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: packageId,
+          status: 'PAID',
+          // 70000 harga sesi + 9000 ongkir.
+          totalAmount: 79000,
+          deliveryFee: 9000,
+          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [{ dayOfWeek: 3, status: 'SCHEDULED', dayPrice: 70000, deliveryFee: 9000 }],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayId = order.orderDays[0].id;
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 79000,
+          providerRef: 'refund-test-provider-ref-ongkir',
+          paidAt: new Date(),
+        },
+      });
+
+      const res = await postAuth(
+        `/api/v1/orders/${order.id}/days/${dayId}/cancel`,
+        { reason: 'Ongkir ikut dikembalikan' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(201);
+      const body = res.body as { status: string; amount: number };
+      expect(body.status).toBe('REQUESTED');
+      expect(body.amount).toBe(79000);
+
+      const refund = await db.refund.findFirst({ where: { orderDayId: dayId } });
+      if (!refund) throw new Error('Refund tidak ditemukan');
+      expect(refund.amount).toBe(79000);
+
+      const item = await db.refundItem.findFirst({ where: { refundId: refund.id } });
+      if (!item) throw new Error('RefundItem tidak ditemukan');
+      expect(item.dayAmount).toBe(79000);
+    });
+
+    it('201 refund sesi 2 box = (dayPrice x 2) + deliveryFee', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const packageId = testState.packageId;
+      if (!packageId) throw new Error('Paket test belum dibuat');
+
+      const now = Date.now();
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: packageId,
+          status: 'PAID',
+          // (50000 x 2 box) + 9000 ongkir = 109000.
+          totalAmount: 109000,
+          deliveryFee: 9000,
+          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [
+              {
+                dayOfWeek: 4,
+                mealSlot: 'LUNCH',
+                quantity: 2,
+                status: 'SCHEDULED',
+                dayPrice: 50000,
+                deliveryFee: 9000,
+              },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayId = order.orderDays[0].id;
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 109000,
+          providerRef: 'refund-test-provider-ref-box',
+          paidAt: new Date(),
+        },
+      });
+
+      const res = await postAuth(
+        `/api/v1/orders/${order.id}/days/${dayId}/cancel`,
+        { reason: 'Dua box sekaligus dibatalkan' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(201);
+      const body = res.body as { status: string; amount: number };
+      expect(body.status).toBe('REQUESTED');
+      expect(body.amount).toBe(109000);
+
+      const refund = await db.refund.findFirst({ where: { orderDayId: dayId } });
+      if (!refund) throw new Error('Refund tidak ditemukan');
+      const item = await db.refundItem.findFirst({ where: { refundId: refund.id } });
+      if (!item) throw new Error('RefundItem tidak ditemukan');
+      expect(item.dayAmount).toBe(109000);
+    });
+
     it('404 order tidak ditemukan / bukan milik user', async () => {
       const res = await postAuth(
         '/api/v1/orders/non-existent-id/days/dummy-day/cancel',

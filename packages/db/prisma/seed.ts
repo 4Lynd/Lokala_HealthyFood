@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole } from "../node_modules/.prisma/client";
+import { Prisma, PrismaClient, UserRole } from "../node_modules/.prisma/client/index.js";
 
 const prisma = new PrismaClient();
 
@@ -52,9 +52,9 @@ async function main() {
     },
   });
 
-  // 1 paket mingguan contoh (published, 7 hari)
+  // 1 paket mingguan contoh (published, 6 hari Senin-Sabtu)
   const weekStart = new Date("2026-12-07T00:00:00Z"); // Senin
-  const weekEnd = new Date("2026-12-13T23:59:59Z"); // Minggu
+  const weekEnd = new Date("2026-12-12T23:59:59Z"); // Sabtu
 
   const weeklyPackage = await prisma.weeklyPackage.upsert({
     where: { id: "seed-weekly-package-001" },
@@ -62,50 +62,75 @@ async function main() {
     create: {
       id: "seed-weekly-package-001",
       name: "Paket Sehat Mingguan Contoh",
-      description: "Paket menu sehat untuk 1 minggu, 7 hari pengantaran.",
-      price: 350000, // rupiah
+      description: "Paket menu sehat untuk 1 minggu, 6 hari pengantaran (Senin-Sabtu).",
+      price: 350000, // rupiah, referensi diskon per minggu (tidak dipakai hitung pesanan)
       isPublished: true,
       weekStart,
       weekEnd,
-      deliveryDays: 7,
+      deliveryDays: 6,
     },
   });
 
-  // PackageDays (7 hari)
-  const days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
-  for (let i = 0; i < 7; i++) {
-    const packageDay = await prisma.packageDay.create({
-      data: {
+  // Bersihkan sisa hari di luar Senin-Sabtu (mis. baris lama dayOfWeek 7).
+  await prisma.packageDay.deleteMany({
+    where: { weeklyPackageId: weeklyPackage.id, dayOfWeek: { gt: 6 } },
+  });
+
+  // PackageDays (6 hari Senin-Sabtu, tiap hari LUNCH + DINNER dengan harga berbeda)
+  const days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+  const lunchPrices = [40000, 42000, 41000, 43000, 40000, 45000];
+  const dinnerPrices = [50000, 52000, 51000, 53000, 50000, 55000];
+  for (let i = 0; i < 6; i++) {
+    for (const slot of ["LUNCH", "DINNER"] as const) {
+      const price = slot === "LUNCH" ? lunchPrices[i] : dinnerPrices[i];
+      const dayData = {
         weeklyPackageId: weeklyPackage.id,
         dayOfWeek: i + 1,
-        menuName: `Menu ${days[i]}`,
-        description: `Menu sehat untuk hari ${days[i]}`,
+        mealSlot: slot,
+        menuName: `Menu ${days[i]} ${slot === "LUNCH" ? "Siang" : "Malam"}`,
+        description: `Menu sehat ${slot === "LUNCH" ? "makan siang" : "makan malam"} untuk hari ${days[i]}`,
         dailyQuota: 50,
-      },
-    });
+        price,
+      };
+      // Upsert agar seed aman dijalankan berulang (unique per paket + hari + sesi).
+      const packageDay = await prisma.packageDay.upsert({
+        where: {
+          weeklyPackageId_dayOfWeek_mealSlot: {
+            weeklyPackageId: weeklyPackage.id,
+            dayOfWeek: i + 1,
+            mealSlot: slot,
+          },
+        },
+        update: dayData,
+        create: dayData,
+      });
+      // Hapus item lama supaya tidak menumpuk saat seed diulang.
+      await prisma.packageItem.deleteMany({ where: { packageDayId: packageDay.id } });
 
-    // PackageItems per hari
-    await prisma.packageItem.create({
-      data: {
-        packageDayId: packageDay.id,
-        menuItemName: "Nasi putih",
-        itemPrice: 10000,
-      },
-    });
-    await prisma.packageItem.create({
-      data: {
-        packageDayId: packageDay.id,
-        menuItemName: "Ayam panggang",
-        itemPrice: 25000,
-      },
-    });
-    await prisma.packageItem.create({
-      data: {
-        packageDayId: packageDay.id,
-        menuItemName: "Sayur bening",
-        itemPrice: 12000,
-      },
-    });
+      // PackageItems per sesi
+      const itemPrice = slot === "LUNCH" ? 15000 : 18000;
+      await prisma.packageItem.create({
+        data: {
+          packageDayId: packageDay.id,
+          menuItemName: "Nasi putih",
+          itemPrice: 10000,
+        },
+      });
+      await prisma.packageItem.create({
+        data: {
+          packageDayId: packageDay.id,
+          menuItemName: slot === "LUNCH" ? "Ayam panggang" : "Ikan bakar",
+          itemPrice: itemPrice,
+        },
+      });
+      await prisma.packageItem.create({
+        data: {
+          packageDayId: packageDay.id,
+          menuItemName: "Sayur bening",
+          itemPrice: 12000,
+        },
+      });
+    }
   }
 
   // 1 setting depot (titik dapur)
@@ -162,6 +187,62 @@ async function main() {
       key: "zone_sector_count",
       value: 4,
       description: "Jumlah sektor zona (4 atau 8)",
+    },
+  });
+
+  // Pengaturan ongkir (dipakai POST /orders)
+  await prisma.setting.upsert({
+    where: { key: "free_delivery_radius_km" },
+    update: {},
+    create: {
+      key: "free_delivery_radius_km",
+      value: 10,
+      description: "Radius gratis ongkir dari depot (km)",
+    },
+  });
+
+  await prisma.setting.upsert({
+    where: { key: "delivery_fee_per_km" },
+    update: {},
+    create: {
+      key: "delivery_fee_per_km",
+      value: 0,
+      description: "Tarif ongkir per km di luar radius gratis (rupiah, 0 = belum diisi admin)",
+    },
+  });
+
+  await prisma.setting.upsert({
+    where: { key: "max_delivery_radius_km" },
+    update: {},
+    create: {
+      key: "max_delivery_radius_km",
+      value: Prisma.JsonNull,
+      description: "Radius maksimal pengantaran (km); null = tanpa batas",
+    },
+  });
+
+  // Jam kerja sesi (WIB): chef memasak, kurir mengantar. Bisa diubah admin lewat
+  // GET/PATCH /admin/settings (termasuk dari editor jadwal di UI).
+  await prisma.setting.upsert({
+    where: { key: "meal_slot_windows" },
+    update: {},
+    create: {
+      key: "meal_slot_windows",
+      value: {
+        LUNCH: {
+          chefStart: "08:00",
+          chefEnd: "10:00",
+          courierStart: "10:00",
+          courierEnd: "12:00",
+        },
+        DINNER: {
+          chefStart: "13:00",
+          chefEnd: "15:00",
+          courierStart: "15:00",
+          courierEnd: "18:00",
+        },
+      },
+      description: "Jam kerja sesi LUNCH/DINNER untuk chef (masak) dan kurir (antar), WIB",
     },
   });
 

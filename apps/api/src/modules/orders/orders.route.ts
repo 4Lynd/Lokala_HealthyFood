@@ -4,9 +4,11 @@ import {
   OrderCreateSchema,
   OrderResponseSchema,
   OrderNoteSchema,
+  type MealSlot,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
+import { loadDeliveryConfig, quoteDelivery } from '../../lib/delivery';
 
 const app = new Hono<{ Variables: AuthVariables }>();
 
@@ -122,6 +124,46 @@ app.post(
       );
     }
 
+    // Ongkir: jarak garis lurus depot → alamat user (bukan jarak jalan).
+    // Dihitung server sekali per order, lalu dibekukan per OrderDay (per sesi).
+    const quote = quoteDelivery({
+      config: await loadDeliveryConfig(),
+      latitude: address.latitude,
+      longitude: address.longitude,
+    });
+    if (!quote.ok) {
+      if (quote.reason === 'NO_DEPOT') {
+        // Salah konfigurasi server; jangan bocorkan detail ke client.
+        console.error('DEPOT_SETTING_MISSING: setting depot belum lengkap saat POST /orders');
+        return c.json(
+          { error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } },
+          500,
+        );
+      }
+      if (quote.reason === 'NO_COORDINATES') {
+        return c.json(
+          {
+            error: {
+              code: 'CONFLICT',
+              message:
+                'Alamat belum memiliki koordinat yang valid. Perbarui alamat terlebih dahulu',
+            },
+          },
+          409,
+        );
+      }
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: `Alamat di luar jangkauan pengantaran (maks ${quote.maxRadiusKm} km)`,
+          },
+        },
+        409,
+      );
+    }
+    const deliveryFeePerDay = quote.fee;
+
     // Validasi paket published dan ada.
     const pkg = await db.weeklyPackage.findUnique({
       where: { id: input.weeklyPackageId },
@@ -144,7 +186,7 @@ app.post(
       );
     }
 
-    // Validasi hari yang dipilih ada di paket, dan hitung total dari SERVER (P-03).
+    // Validasi hari/sesi yang dipilih ada di paket, dan hitung total dari SERVER (P-03).
     const now = new Date();
     const weekStart = new Date(pkg.weekStart);
     const weekEnd = new Date(pkg.weekEnd);
@@ -155,33 +197,67 @@ app.post(
       );
     }
 
-    const dayMap = new Map<number, typeof pkg.packageDays[0]>();
+    // Key paket per (hari, sesi).
+    const dayMap = new Map<string, typeof pkg.packageDays[0]>();
     for (const day of pkg.packageDays) {
-      dayMap.set(day.dayOfWeek, day);
+      dayMap.set(`${day.dayOfWeek}-${day.mealSlot}`, day);
     }
 
-    const orderDaysInput: Array<{ dayOfWeek: number; dayPrice: number; deliveryFee: number }> = [];
+    const orderDaysInput: Array<{
+      dayOfWeek: number;
+      mealSlot: MealSlot;
+      quantity: number;
+      dayPrice: number;
+      deliveryFee: number;
+    }> = [];
     let totalAmount = 0;
-    for (const dayOfWeek of input.dayOfWeek) {
-      const day = dayMap.get(dayOfWeek);
-      if (!day) {
+    for (const day of input.days) {
+      const key = `${day.dayOfWeek}-${day.mealSlot}`;
+      const pkgDay = dayMap.get(key);
+      if (!pkgDay) {
         return c.json(
           {
             error: {
               code: 'VALIDATION_ERROR',
-              message: `Hari ${dayOfWeek} tidak tersedia dalam paket ini`,
+              message: `Hari ${day.dayOfWeek} sesi ${day.mealSlot} tidak tersedia dalam paket ini`,
             },
           },
           400,
         );
       }
-      let dayPrice = 0;
-      for (const item of day.packageItems) {
-        dayPrice += item.itemPrice;
+      // Tolak paket lama yang harga sesinya masih 0 (hasil backfill migrasi).
+      if (pkgDay.price <= 0) {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: `Harga sesi ${day.mealSlot} hari ${day.dayOfWeek} belum ditetapkan`,
+            },
+          },
+          400,
+        );
       }
-      totalAmount += dayPrice;
-      orderDaysInput.push({ dayOfWeek, dayPrice, deliveryFee: 0 });
+
+      // dayPrice = harga sesi paket + jumlah item (dihitung server, bukan dari klien).
+      let itemsPrice = 0;
+      for (const item of pkgDay.packageItems) {
+        itemsPrice += item.itemPrice;
+      }
+      const dayPrice = pkgDay.price + itemsPrice;
+      // Jumlah box per sesi (default 1 bila klien tidak mengirim).
+      const quantity = day.quantity ?? 1;
+      // Total pesanan = (harga per box x jumlah box) + ongkir sesi.
+      // Ongkir TIDAK dikali jumlah box: satu sesi = satu kali antar.
+      totalAmount += dayPrice * quantity + deliveryFeePerDay;
+      orderDaysInput.push({
+        dayOfWeek: day.dayOfWeek,
+        mealSlot: day.mealSlot,
+        quantity,
+        dayPrice,
+        deliveryFee: deliveryFeePerDay,
+      });
     }
+    const totalDeliveryFee = deliveryFeePerDay * orderDaysInput.length;
 
     const order = await db.$transaction(async (tx) => {
       const createdOrder = await tx.order.create({
@@ -190,19 +266,21 @@ app.post(
           weeklyPackageId: input.weeklyPackageId,
           status: 'PENDING_PAYMENT',
           totalAmount,
-          deliveryFee: 0,
+          deliveryFee: totalDeliveryFee,
           weekStart: new Date(pkg.weekStart),
           weekEnd: new Date(pkg.weekEnd),
           orderDays: {
             create: orderDaysInput.map((od) => ({
               dayOfWeek: od.dayOfWeek,
+              mealSlot: od.mealSlot,
+              quantity: od.quantity,
               status: 'SCHEDULED',
               dayPrice: od.dayPrice,
               deliveryFee: od.deliveryFee,
             })),
           },
         },
-        include: { orderDays: { orderBy: { dayOfWeek: 'asc' } } },
+        include: { orderDays: { orderBy: [{ dayOfWeek: 'asc' }, { mealSlot: 'asc' }] } },
       });
       return {
         ...createdOrder,

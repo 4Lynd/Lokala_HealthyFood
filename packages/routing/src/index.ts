@@ -67,6 +67,53 @@ export function haversineKm(
 }
 
 /**
+ * Toleransi (km) untuk menyerap galat floating point tepat di batas radius ongkir.
+ * 1e-9 km = 1 mikron, jauh di bawah presisi yang berarti untuk pengantaran.
+ */
+export const DELIVERY_FEE_BOUNDARY_EPSILON_KM = 1e-9;
+
+export interface DeliveryFeeInput {
+  /** Jarak garis lurus depot → alamat dalam km (hasil haversineKm). */
+  distanceKm: number;
+  /** Radius gratis ongkir dalam km (setting free_delivery_radius_km). */
+  freeRadiusKm: number;
+  /** Tarif per km dalam rupiah bulat (setting delivery_fee_per_km). */
+  feePerKm: number;
+}
+
+/**
+ * Ongkir untuk SATU sesi (satu OrderDay).
+ *
+ * fee = ceil(max(0, jarak - radius)) * tarif per km
+ *
+ * - Di dalam radius (termasuk tepat di batas) => 0.
+ * - Kelebihan jarak dibulatkan KE ATAS per km, jadi kelebihan 0,1 km = 1 km.
+ * - Hasil selalu bilangan bulat rupiah; tidak ada perkalian float pada nominal.
+ * - Jarak non-finite, radius non-finite, atau tarif <= 0 => 0. Pemanggil wajib
+ *   memvalidasi koordinat lebih dulu (lihat quoteDelivery di apps/api).
+ */
+export function calculateDeliveryFee(input: DeliveryFeeInput): number {
+  const { distanceKm, freeRadiusKm, feePerKm } = input;
+  if (
+    !Number.isFinite(distanceKm) ||
+    !Number.isFinite(freeRadiusKm) ||
+    !Number.isFinite(feePerKm)
+  ) {
+    return 0;
+  }
+  if (feePerKm <= 0) {
+    return 0;
+  }
+  const excessKm = distanceKm - freeRadiusKm;
+  if (excessKm <= DELIVERY_FEE_BOUNDARY_EPSILON_KM) {
+    return 0;
+  }
+  // Epsilon juga dikurangkan sebelum ceil, agar galat floating point
+  // (mis. 2.0000000000000018) tidak menambah 1 km secara keliru.
+  return Math.ceil(excessKm - DELIVERY_FEE_BOUNDARY_EPSILON_KM) * feePerKm;
+}
+
+/**
  * Bearing from point 1 to point 2 in degrees.
  * 0° = north, clockwise, normalized to [0, 360).
  */

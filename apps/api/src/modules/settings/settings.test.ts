@@ -174,4 +174,261 @@ describe('Settings (M3)', () => {
       expect(body.length).toBe(3);
     });
   });
+
+  describe('Setting ongkir', () => {
+    const DELIVERY_KEYS = [
+      'free_delivery_radius_km',
+      'delivery_fee_per_km',
+      'max_delivery_radius_km',
+    ];
+
+    async function removeDeliverySettings(): Promise<void> {
+      await db.setting.deleteMany({ where: { key: { in: DELIVERY_KEYS } } });
+    }
+
+    beforeAll(async () => {
+      await removeDeliverySettings();
+    });
+
+    afterAll(async () => {
+      await removeDeliverySettings();
+    });
+
+    it('GET mengembalikan 3 setting ongkir dengan nilai default (200)', async () => {
+      const res = await getAuth('/api/v1/admin/settings', adminAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as Record<string, unknown>;
+      expect(body['free_delivery_radius_km']).toBe(10);
+      expect(body['delivery_fee_per_km']).toBe(0);
+      expect(body['max_delivery_radius_km']).toBeNull();
+    });
+
+    it('ADMIN menyimpan radius & tarif (200) dan mencatat audit log', async () => {
+      const auditFilter = { entityType: 'Setting', action: 'SETTINGS_UPDATE' } as const;
+      const before = await db.auditLog.count({ where: auditFilter });
+
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        { free_delivery_radius_km: 12, delivery_fee_per_km: 3000 },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as Array<{ key: string; value: unknown }>;
+      expect(body.length).toBe(2);
+
+      const after = await db.auditLog.count({ where: auditFilter });
+      expect(after - before).toBe(2);
+
+      const stored = await db.setting.findMany({
+        where: { key: { in: ['free_delivery_radius_km', 'delivery_fee_per_km'] } },
+        orderBy: { key: 'asc' },
+      });
+      expect(stored.length).toBe(2);
+      expect(stored[0].value).toBe(3000);
+      expect(stored[1].value).toBe(12);
+    });
+
+    it('menolak nilai negatif (400)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        { delivery_fee_per_km: -1 },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('menolak nilai pecahan (400)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        { free_delivery_radius_km: 10.5 },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('menolak nilai bukan angka (400)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        { free_delivery_radius_km: '10' },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('max_delivery_radius_km null berarti tanpa batas (200)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        { max_delivery_radius_km: null },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+
+      const stored = await db.setting.findUnique({
+        where: { key: 'max_delivery_radius_km' },
+      });
+      if (!stored) throw new Error('Setting max_delivery_radius_km tidak tersimpan');
+      expect(stored.value).toBeNull();
+
+      const get = await getAuth('/api/v1/admin/settings', adminAccessToken);
+      const body = get.body as Record<string, unknown>;
+      expect(body['max_delivery_radius_km']).toBeNull();
+    });
+
+    it('menolak role USER untuk setting ongkir (403)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        { delivery_fee_per_km: 5000 },
+        userAccessToken,
+      );
+      expect(res.status).toBe(403);
+    });
+  });
+
+  describe('Setting jam kerja sesi', () => {
+    const WINDOWS_KEY = 'meal_slot_windows';
+
+    async function removeWindows(): Promise<void> {
+      await db.setting.deleteMany({ where: { key: WINDOWS_KEY } });
+    }
+
+    beforeAll(async () => {
+      await removeWindows();
+    });
+
+    afterAll(async () => {
+      await removeWindows();
+    });
+
+    it('GET mengembalikan default jam kerja sesi (200)', async () => {
+      const res = await getAuth('/api/v1/admin/settings', adminAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as Record<string, unknown>;
+      const windows = body[WINDOWS_KEY] as {
+        LUNCH: Record<string, string>;
+        DINNER: Record<string, string>;
+      };
+      expect(windows.LUNCH).toEqual({
+        chefStart: '08:00',
+        chefEnd: '10:00',
+        courierStart: '10:00',
+        courierEnd: '12:00',
+      });
+      expect(windows.DINNER).toEqual({
+        chefStart: '13:00',
+        chefEnd: '15:00',
+        courierStart: '15:00',
+        courierEnd: '18:00',
+      });
+    });
+
+    it('ADMIN mengubah jam kerja sesi (200) dan tersimpan', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        {
+          [WINDOWS_KEY]: {
+            LUNCH: {
+              chefStart: '07:00',
+              chefEnd: '09:30',
+              courierStart: '09:30',
+              courierEnd: '11:30',
+            },
+            DINNER: {
+              chefStart: '13:00',
+              chefEnd: '15:00',
+              courierStart: '15:00',
+              courierEnd: '19:00',
+            },
+          },
+        },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+
+      const stored = await db.setting.findUnique({ where: { key: WINDOWS_KEY } });
+      if (!stored) throw new Error('Setting jam kerja sesi tidak tersimpan');
+      const value = stored.value as {
+        LUNCH: { chefStart: string };
+        DINNER: { courierEnd: string };
+      };
+      expect(value.LUNCH.chefStart).toBe('07:00');
+      expect(value.DINNER.courierEnd).toBe('19:00');
+    });
+
+    it('menolak jam dengan format salah (400)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        {
+          [WINDOWS_KEY]: {
+            LUNCH: {
+              chefStart: '25:00',
+              chefEnd: '10:00',
+              courierStart: '10:00',
+              courierEnd: '12:00',
+            },
+            DINNER: {
+              chefStart: '13:00',
+              chefEnd: '15:00',
+              courierStart: '15:00',
+              courierEnd: '18:00',
+            },
+          },
+        },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('menolak urutan jam terbalik: kurir mulai sebelum masak selesai (400)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        {
+          [WINDOWS_KEY]: {
+            LUNCH: {
+              chefStart: '08:00',
+              chefEnd: '16:00',
+              courierStart: '15:00',
+              courierEnd: '18:00',
+            },
+            DINNER: {
+              chefStart: '13:00',
+              chefEnd: '15:00',
+              courierStart: '15:00',
+              courierEnd: '18:00',
+            },
+          },
+        },
+        adminAccessToken,
+      );
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('menolak role USER untuk jam kerja sesi (403)', async () => {
+      const res = await patchAuth(
+        '/api/v1/admin/settings',
+        {
+          [WINDOWS_KEY]: {
+            LUNCH: {
+              chefStart: '08:00',
+              chefEnd: '10:00',
+              courierStart: '10:00',
+              courierEnd: '12:00',
+            },
+            DINNER: {
+              chefStart: '13:00',
+              chefEnd: '15:00',
+              courierStart: '15:00',
+              courierEnd: '18:00',
+            },
+          },
+        },
+        userAccessToken,
+      );
+      expect(res.status).toBe(403);
+    });
+  });
 });

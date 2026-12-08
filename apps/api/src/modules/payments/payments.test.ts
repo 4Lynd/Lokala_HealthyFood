@@ -129,6 +129,8 @@ describe('Payments + Invoice (M5)', () => {
           create: [
             {
               dayOfWeek: 1,
+              mealSlot: 'LUNCH',
+              price: 40000,
               menuName: 'Menu Senin',
               packageItems: {
                 create: [
@@ -139,6 +141,8 @@ describe('Payments + Invoice (M5)', () => {
             },
             {
               dayOfWeek: 2,
+              mealSlot: 'LUNCH',
+              price: 45000,
               menuName: 'Menu Selasa',
               packageItems: {
                 create: [
@@ -252,7 +256,13 @@ describe('Payments + Invoice (M5)', () => {
     it('201 buat pembayaran QRIS, total dari server (integer)', async () => {
       const orderRes = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: testState.packageId, dayOfWeek: [1, 2] },
+        {
+          weeklyPackageId: testState.packageId,
+          days: [
+            { dayOfWeek: 1, mealSlot: 'LUNCH' },
+            { dayOfWeek: 2, mealSlot: 'LUNCH' },
+          ],
+        },
         testState.userAAccessToken,
       );
       expect(orderRes.status).toBe(201);
@@ -294,7 +304,7 @@ describe('Payments + Invoice (M5)', () => {
       // Buat order untuk user B.
       const orderRes = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: testState.packageId, dayOfWeek: [1] },
+        { weeklyPackageId: testState.packageId, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
         testState.userBAccessToken,
       );
       expect(orderRes.status).toBe(201);
@@ -379,11 +389,17 @@ describe('Payments + Invoice (M5)', () => {
 
     it('webhook ganda (event_id sama) tidak menggandakan invoice', async () => {
       mockPaymentHook.setPaid(testState.providerRefA!);
+      const existingPayment = await db.payment.findUnique({
+        where: { providerRef: testState.providerRefA },
+        select: { amount: true },
+      });
+      expect(existingPayment).not.toBeNull();
+      const existingAmount = existingPayment === null ? 0 : existingPayment.amount;
       const eventObj = {
         event_id: 'evt-pay-a-001',
         event_type: 'payment.paid',
         order_id: testState.orderAId,
-        amount: 55000,
+        amount: existingAmount,
         provider_ref: testState.providerRefA,
         status: 'PAID',
       };

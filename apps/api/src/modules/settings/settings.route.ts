@@ -1,7 +1,16 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { Prisma } from '@prisma/client';
-import { SettingsPatchSchema } from '@lokala/shared';
+import { Prisma } from '@lokala/db';
+import {
+  SettingsPatchSchema,
+  DELIVERY_SETTING_DEFAULTS,
+  SETTING_VALUE_SCHEMAS,
+  FREE_DELIVERY_RADIUS_KM_KEY,
+  DELIVERY_FEE_PER_KM_KEY,
+  MAX_DELIVERY_RADIUS_KM_KEY,
+  MEAL_SLOT_WINDOWS_KEY,
+  MEAL_SLOT_WINDOWS_DEFAULT,
+} from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
 
@@ -19,6 +28,32 @@ function validateBody<T>(
     };
   }
   return { ok: true, data: result.data };
+}
+
+// Validasi seluruh body PATCH sebelum transaksi dimulai, supaya nilai salah
+// dibalas 400 VALIDATION_ERROR (bukan 500 dari dalam transaksi).
+function validateSettingsBody(
+  body: Record<string, unknown>,
+): { ok: true; entries: Array<{ key: string; value: unknown }> } | { ok: false; message: string } {
+  const entries: Array<{ key: string; value: unknown }> = [];
+  for (const [key, value] of Object.entries(body)) {
+    const deliverySchema = SETTING_VALUE_SCHEMAS[key];
+    if (deliverySchema) {
+      const parsed = deliverySchema.safeParse(value);
+      if (!parsed.success) {
+        const reason = parsed.error.issues[0]?.message ?? 'Input tidak valid';
+        return { ok: false, message: `${key}: ${reason}` };
+      }
+      entries.push({ key, value: parsed.data });
+      continue;
+    }
+    const validation = validateBody(SettingsPatchSchema, { key, value });
+    if (!validation.ok) {
+      return { ok: false, message: `${key}: ${validation.message}` };
+    }
+    entries.push({ key, value });
+  }
+  return { ok: true, entries };
 }
 
 async function parseJson(c: { req: { json: () => unknown } }): Promise<unknown> {
@@ -50,6 +85,20 @@ app.get(
     for (const s of settings) {
       result[s.key] = s.value;
     }
+    // Setting ongkir selalu ada di respons walau barisnya belum dibuat di DB,
+    // supaya admin melihat nilai default yang benar-benar dipakai server.
+    if (typeof result[FREE_DELIVERY_RADIUS_KM_KEY] !== 'number') {
+      result[FREE_DELIVERY_RADIUS_KM_KEY] = DELIVERY_SETTING_DEFAULTS.freeRadiusKm;
+    }
+    if (typeof result[DELIVERY_FEE_PER_KM_KEY] !== 'number') {
+      result[DELIVERY_FEE_PER_KM_KEY] = DELIVERY_SETTING_DEFAULTS.feePerKm;
+    }
+    if (!(MAX_DELIVERY_RADIUS_KM_KEY in result)) {
+      result[MAX_DELIVERY_RADIUS_KM_KEY] = DELIVERY_SETTING_DEFAULTS.maxRadiusKm;
+    }
+    if (!(MEAL_SLOT_WINDOWS_KEY in result)) {
+      result[MEAL_SLOT_WINDOWS_KEY] = MEAL_SLOT_WINDOWS_DEFAULT;
+    }
     return c.json(result, 200);
   },
 );
@@ -68,23 +117,26 @@ app.patch(
       );
     }
 
+    const validation = validateSettingsBody(body as Record<string, unknown>);
+    if (!validation.ok) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: validation.message } },
+        400,
+      );
+    }
+
     const { id: userId } = c.get('user');
     const updateResults: Array<{ key: string; value: unknown }> = [];
 
     await db.$transaction(async (tx) => {
-      for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-        const validation = validateBody(
-          SettingsPatchSchema,
-          { key, value },
-        );
-        if (!validation.ok) {
-          throw new Error(validation.message);
-        }
-
+      for (const { key, value } of validation.entries) {
         const existing = await tx.setting.findUnique({ where: { key } });
         const oldValues = existing ? existing.value : undefined;
 
-        const jsonValue = value as Prisma.InputJsonValue;
+        // null dipakai untuk setting opsional yang dikosongkan
+        // (max_delivery_radius_km = tanpa batas) dan disimpan sebagai JSON null.
+        const jsonValue =
+          value === null ? Prisma.JsonNull : (value as Prisma.InputJsonValue);
 
         const setting = await tx.setting.upsert({
           where: { key },

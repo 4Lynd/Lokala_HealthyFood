@@ -9,6 +9,8 @@ import {
   ChefRecapResponseSchema,
   ChefDayReadyParamSchema,
   ChefDayReadyResponseSchema,
+  type ChefRecapSession,
+  type MealSlot,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
@@ -112,23 +114,55 @@ app.get(
     });
 
     const itemCounts = new Map<string, number>();
-    const notes: Array<{ orderDayId: string; dayOfWeek: number; note: string | null }> = [];
+    const notes: Array<{
+      orderDayId: string;
+      dayOfWeek: number;
+      mealSlot: MealSlot;
+      note: string | null;
+    }> = [];
+    const sessions: ChefRecapSession[] = [];
     let totalOrderDays = 0;
+    let totalBoxes = 0;
 
     for (const od of orderDays) {
       // Hanya order day yang jatuh tepat pada tanggal query (zona Jakarta).
       if (orderDayDateString(od.order.weekStart, od.dayOfWeek) !== queryDate) continue;
       totalOrderDays += 1;
+      totalBoxes += od.quantity;
 
-      const pkgDay = od.order.weeklyPackage.packageDays.find((pd) => pd.dayOfWeek === od.dayOfWeek);
+      // Paket dicocokkan per (hari, sesi): menu LUNCH tidak boleh masuk DINNER.
+      const pkgDay = od.order.weeklyPackage.packageDays.find(
+        (pd) => pd.dayOfWeek === od.dayOfWeek && pd.mealSlot === od.mealSlot,
+      );
+      const sessionItems: string[] = [];
       if (pkgDay) {
         for (const item of pkgDay.packageItems) {
-          itemCounts.set(item.menuItemName, (itemCounts.get(item.menuItemName) ?? 0) + 1);
+          sessionItems.push(item.menuItemName);
+          // Jumlah = porsi: item per box x jumlah box sesi ini.
+          itemCounts.set(
+            item.menuItemName,
+            (itemCounts.get(item.menuItemName) ?? 0) + od.quantity,
+          );
         }
       }
 
+      sessions.push({
+        orderDayId: od.id,
+        dayOfWeek: od.dayOfWeek,
+        mealSlot: od.mealSlot,
+        status: od.status,
+        quantity: od.quantity,
+        items: sessionItems,
+        note: od.note,
+      });
+
       if (od.note && od.note.trim() !== '') {
-        notes.push({ orderDayId: od.id, dayOfWeek: od.dayOfWeek, note: od.note });
+        notes.push({
+          orderDayId: od.id,
+          dayOfWeek: od.dayOfWeek,
+          mealSlot: od.mealSlot,
+          note: od.note,
+        });
       }
     }
 
@@ -140,6 +174,8 @@ app.get(
       date: queryDate,
       dayOfWeek: targetDayOfWeek,
       items,
+      boxes: totalBoxes,
+      sessions,
       notes,
       totalOrderDays,
     };

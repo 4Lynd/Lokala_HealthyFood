@@ -4,6 +4,12 @@
 // All monetary values are integer rupiah; times are UTC.
 import { z } from 'zod';
 
+export const MealSlotSchema = z.enum(['LUNCH', 'DINNER'], {
+  required_error: 'Sesi makan wajib dipilih (LUNCH atau DINNER)',
+  invalid_type_error: 'Sesi makan harus LUNCH atau DINNER',
+});
+export type MealSlot = z.infer<typeof MealSlotSchema>;
+
 const PackageItemBaseSchema = z.object({
   menuItemName: z.string().min(1, { message: 'Nama item menu wajib diisi' }),
   itemPrice: z
@@ -20,7 +26,15 @@ const PackageDayBaseSchema = z.object({
     .number()
     .int({ message: 'Hari harus bilangan bulat' })
     .min(1, { message: 'Hari minimal 1 (Senin)' })
-    .max(7, { message: 'Hari maksimal 7 (Minggu)' }),
+    .max(6, { message: 'Hari maksimal 6 (Sabtu)' }),
+  mealSlot: MealSlotSchema.default('LUNCH'),
+  price: z
+    .number()
+    .int({ message: 'Harga sesi harus bilangan bulat' })
+    .positive({ message: 'Harga sesi harus lebih dari 0' })
+    .refine((val) => val <= 1_000_000_000, {
+      message: 'Harga sesi terlalu besar (maks 1 miliar rupiah)',
+    }),
   menuName: z.string().min(1, { message: 'Nama menu harian wajib diisi' }),
   description: z.string().optional().nullable(),
   dailyQuota: z
@@ -51,9 +65,9 @@ export const WeeklyPackageCreateSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(7)
+    .max(6)
     .optional()
-    .default(7),
+    .default(6),
   packageDays: z.array(PackageDayBaseSchema).min(1, {
     message: 'Minimal satu hari dalam paket',
   }),

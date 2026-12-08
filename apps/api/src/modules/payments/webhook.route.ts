@@ -133,10 +133,16 @@ app.post(
         where: { orderId: order.id },
         orderBy: { dayOfWeek: 'asc' },
       });
-      const items = orderDays.map((od) => ({
-        label: `Hari ${od.dayOfWeek}`,
-        amount: od.dayPrice,
+      const items: Array<{ label: string; amount: number }> = orderDays.map((od) => ({
+        label: `Hari ${od.dayOfWeek} ${od.mealSlot}${od.quantity > 1 ? ` x ${od.quantity}` : ''}`,
+        amount: od.dayPrice * od.quantity,
       }));
+      // Ongkir ditagihkan per sesi (OrderDay) dan sudah termasuk di amount nota,
+      // jadi tampilkan sebagai satu baris agar jumlah item = amount.
+      const deliveryTotal = orderDays.reduce((sum, od) => sum + od.deliveryFee, 0);
+      if (deliveryTotal > 0) {
+        items.push({ label: 'Ongkir', amount: deliveryTotal });
+      }
       await generateInvoicePdf({
         invoiceId: result.invoice.id,
         invoiceNo: result.invoice.invoiceNo,

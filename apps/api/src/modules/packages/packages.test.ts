@@ -188,6 +188,8 @@ describe('Packages (M3)', () => {
           packageDays: [
             {
               dayOfWeek: 1,
+              mealSlot: 'LUNCH',
+              price: 45000,
               menuName: 'Menu Senin',
               description: 'Menu hari Senin',
               dailyQuota: 50,
@@ -198,6 +200,8 @@ describe('Packages (M3)', () => {
             },
             {
               dayOfWeek: 2,
+              mealSlot: 'LUNCH',
+              price: 40000,
               menuName: 'Menu Selasa',
               packageItems: [{ menuItemName: 'Nasi putih', itemPrice: 10000 }],
             },

@@ -78,6 +78,11 @@ enum StopStatus {
   FAILED
 }
 
+enum MealSlot {
+  LUNCH
+  DINNER
+}
+
 model User {
   id            String   @id @default(cuid())
   email         String   @unique
@@ -130,7 +135,7 @@ model WeeklyPackage {
   isPublished Boolean  @default(false)
   weekStart   DateTime
   weekEnd     DateTime
-  deliveryDays Int     @default(7)
+  deliveryDays Int     @default(6) // 1=Senin ... 6=Sabtu, Minggu tutup
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -145,7 +150,9 @@ model WeeklyPackage {
 model PackageDay {
   id             String   @id @default(cuid())
   weeklyPackageId String
-  dayOfWeek      Int      // 1=Senin ... 7=Minggu
+  dayOfWeek      Int      // 1=Senin ... 6=Sabtu
+  mealSlot       MealSlot @default(LUNCH)
+  price          Int      @default(0) // rupiah, harga per sesi (tidak termasuk item)
   menuName       String
   description    String?
   dailyQuota     Int?
@@ -157,6 +164,7 @@ model PackageDay {
 
   @@index([weeklyPackageId], map: "package_day_weekly_package_id_idx")
   @@index([dayOfWeek], map: "package_day_day_of_week_idx")
+  @@unique([weeklyPackageId, dayOfWeek, mealSlot], map: "package_day_package_day_slot_key")
   @@map("package_days")
 }
 
@@ -203,9 +211,11 @@ model Order {
 model OrderDay {
   id          String         @id @default(cuid())
   orderId     String        
-  dayOfWeek   Int            // 1=Senin ... 7=Minggu
+  dayOfWeek   Int            // 1=Senin ... 6=Sabtu
+  mealSlot    MealSlot       @default(LUNCH)
+  quantity    Int            @default(1) // jumlah box pada sesi ini (1 box = seluruh item menu sesi)
   status      OrderDayStatus @default(SCHEDULED)
-  dayPrice    Int            // rupiah
+  dayPrice    Int            // rupiah, per box, dihitung server dari PackageDay.price + item
   deliveryFee Int            @default(0)
   note        String?        // catatan user (maks 200 char)
   createdAt   DateTime       @default(now())
@@ -214,10 +224,12 @@ model OrderDay {
   order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   refund    Refund?
   tripStops TripStop[]
+  courierAssignment CourierAssignment?
 
   @@index([orderId], map: "order_day_order_id_idx")
   @@index([status], map: "order_day_status_idx")
   @@index([dayOfWeek], map: "order_day_day_of_week_idx")
+  @@unique([orderId, dayOfWeek, mealSlot], map: "order_day_order_day_slot_key")
   @@map("order_days")
 }
 
@@ -302,7 +314,7 @@ model Refund {
   idempotencyKey   String        @unique // unik per refund
   reason           String?       // alasan pembatalan
   gatewayRef       String?       // reference refund dari gateway / nomor referensi manual
-  rfdNo            String?       // nomor nota pembatalan RFD/YYYY/MM/NNNNNN
+  rfdNo            String?       @unique // nomor nota pembatalan RFD/YYYY/MM/NNNNNN
   processedAt      DateTime?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -360,6 +372,7 @@ model DeliveryZone {
 model CourierAssignment {
   id               String   @id @default(cuid())
   orderId          String  
+  orderDayId       String   @unique // penugasan per sesi (satu OrderDay = satu kali antar)
   courierId        String   // User dengan role COURIER
   assignedAt       DateTime @default(now())
   assignedBy       String?  // admin yang menugaskan
@@ -367,6 +380,7 @@ model CourierAssignment {
 
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   courier   User    @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  orderDay  OrderDay @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
   trips     Trip[]
 
   @@index([orderId], map: "courier_assignment_order_id_idx")

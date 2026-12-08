@@ -146,6 +146,8 @@ app.post(
         packageDays: {
           create: input.packageDays.map((day) => ({
             dayOfWeek: day.dayOfWeek,
+            mealSlot: day.mealSlot,
+            price: day.price,
             menuName: day.menuName,
             description: day.description ?? null,
             dailyQuota: day.dailyQuota ?? null,
@@ -349,6 +351,199 @@ app.patch(
     });
 
     return c.json(pkg, 200);
+  },
+);
+
+// ---- POST /api/v1/admin/packages/:id/days (ADMIN: tambah PackageDay) ----
+app.post(
+  '/admin/packages/:id/days',
+  requireAuth,
+  requireRole('ADMIN'),
+  async (c) => {
+    const { id: packageId } = c.req.param();
+    const { id: userId } = c.get('user');
+
+    const daySchema = z.object({
+      dayOfWeek: z.number().int().min(1).max(6),
+      mealSlot: z.enum(['LUNCH', 'DINNER']).default('LUNCH'),
+      price: z.number().int().positive({ message: 'Harga sesi harus lebih dari 0' }),
+      menuName: z.string().min(1, { message: 'Nama menu harian wajib diisi' }),
+      description: z.string().optional().nullable(),
+      dailyQuota: z.number().int().positive().optional().nullable(),
+      packageItems: z.array(
+        z.object({
+          menuItemName: z.string().min(1, { message: 'Nama item menu wajib diisi' }),
+          itemPrice: z.number().int().positive(),
+        }),
+      ).min(1, { message: 'Minimal satu item menu per hari' }),
+    });
+
+    const validation = validateBody(daySchema, await parseJson(c));
+    if (!validation.ok) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: validation.message } },
+        400,
+      );
+    }
+    const input = validation.data;
+
+    const existing = await db.weeklyPackage.findUnique({ where: { id: packageId } });
+    if (!existing) {
+      return c.json(
+        { error: { code: 'NOT_FOUND', message: 'Paket tidak ditemukan' } },
+        404,
+      );
+    }
+
+    const pkgDay = await db.packageDay.create({
+      data: {
+        weeklyPackageId: packageId,
+        dayOfWeek: input.dayOfWeek,
+        mealSlot: input.mealSlot,
+        price: input.price,
+        menuName: input.menuName,
+        description: input.description ?? null,
+        dailyQuota: input.dailyQuota ?? null,
+        packageItems: {
+          create: input.packageItems.map((item) => ({
+            menuItemName: item.menuItemName,
+            itemPrice: item.itemPrice,
+          })),
+        },
+      },
+      include: { packageItems: true },
+    });
+
+    await auditLog({
+      userId,
+      action: 'CREATE',
+      entityType: 'PackageDay',
+      entityId: pkgDay.id,
+      newValues: {
+        dayOfWeek: pkgDay.dayOfWeek,
+        mealSlot: pkgDay.mealSlot,
+        price: pkgDay.price,
+        menuName: pkgDay.menuName,
+      },
+    });
+
+    return c.json(pkgDay, 201);
+  },
+);
+
+// ---- PATCH /api/v1/admin/packages/:id/days/:dayId (ADMIN: update PackageDay) ----
+app.patch(
+  '/admin/packages/:id/days/:dayId',
+  requireAuth,
+  requireRole('ADMIN'),
+  async (c) => {
+    const { id: packageId, dayId } = c.req.param();
+    const { id: userId } = c.get('user');
+
+    const daySchema = z.object({
+      dayOfWeek: z.number().int().min(1).max(6).optional(),
+      mealSlot: z.enum(['LUNCH', 'DINNER']).optional(),
+      price: z.number().int().positive({ message: 'Harga sesi harus lebih dari 0' }).optional(),
+      menuName: z.string().min(1).optional(),
+      description: z.string().optional().nullable(),
+      dailyQuota: z.number().int().positive().optional().nullable(),
+    });
+
+    const validation = validateBody(daySchema, await parseJson(c));
+    if (!validation.ok) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: validation.message } },
+        400,
+      );
+    }
+    const input = validation.data;
+
+    const existing = await db.packageDay.findFirst({
+      where: { id: dayId, weeklyPackageId: packageId },
+    });
+    if (!existing) {
+      return c.json(
+        { error: { code: 'NOT_FOUND', message: 'PackageDay tidak ditemukan' } },
+        404,
+      );
+    }
+
+    const updateData: Record<string, unknown> = {};
+    if (input.dayOfWeek !== undefined) updateData.dayOfWeek = input.dayOfWeek;
+    if (input.mealSlot !== undefined) updateData.mealSlot = input.mealSlot;
+    if (input.price !== undefined) updateData.price = input.price;
+    if (input.menuName !== undefined) updateData.menuName = input.menuName;
+    if (input.description !== undefined)
+      updateData.description = input.description ?? null;
+    if (input.dailyQuota !== undefined)
+      updateData.dailyQuota = input.dailyQuota ?? null;
+
+    const pkgDay = await db.packageDay.update({
+      where: { id: dayId },
+      data: updateData,
+      include: { packageItems: true },
+    });
+
+    await auditLog({
+      userId,
+      action: 'UPDATE',
+      entityType: 'PackageDay',
+      entityId: pkgDay.id,
+      oldValues: {
+        dayOfWeek: existing.dayOfWeek,
+        mealSlot: existing.mealSlot,
+        price: existing.price,
+        menuName: existing.menuName,
+      },
+      newValues: {
+        dayOfWeek: pkgDay.dayOfWeek,
+        mealSlot: pkgDay.mealSlot,
+        price: pkgDay.price,
+        menuName: pkgDay.menuName,
+      },
+    });
+
+    return c.json(pkgDay, 200);
+  },
+);
+
+// ---- DELETE /api/v1/admin/packages/:id/days/:dayId (ADMIN: hapus PackageDay) ----
+app.delete(
+  '/admin/packages/:id/days/:dayId',
+  requireAuth,
+  requireRole('ADMIN'),
+  async (c) => {
+    const { id: packageId, dayId } = c.req.param();
+    const { id: userId } = c.get('user');
+
+    const existing = await db.packageDay.findFirst({
+      where: { id: dayId, weeklyPackageId: packageId },
+      include: { packageItems: true },
+    });
+    if (!existing) {
+      return c.json(
+        { error: { code: 'NOT_FOUND', message: 'PackageDay tidak ditemukan' } },
+        404,
+      );
+    }
+
+    await db.packageDay.delete({ where: { id: dayId } });
+
+    await auditLog({
+      userId,
+      action: 'DELETE',
+      entityType: 'PackageDay',
+      entityId: dayId,
+      oldValues: {
+        dayOfWeek: existing.dayOfWeek,
+        mealSlot: existing.mealSlot,
+        price: existing.price,
+        menuName: existing.menuName,
+        packageItems: existing.packageItems,
+      },
+    });
+
+    return c.json({ message: 'PackageDay berhasil dihapus' }, 200);
   },
 );
 

@@ -566,4 +566,221 @@ describe('Admin assignments (M8)', () => {
       expect(updated?.courierId).toBe(testState.courierId);
     });
   });
+
+  describe('Penugasan per sesi & kapasitas per jadwal', () => {
+    const SLOT_DATE = '2026-12-14'; // Senin pada minggu 2026-12-14 .. 2026-12-20
+    let lunchDayId = '';
+    let dinnerDayId = '';
+
+    async function setCapacity(value: number) {
+      await db.setting.upsert({
+        where: { key: 'default_courier_capacity' },
+        update: { value },
+        create: { key: 'default_courier_capacity', value, description: 'Kapasitas untuk test' },
+      });
+    }
+
+    beforeAll(async () => {
+      await setCapacity(20);
+
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+
+      const pkg = await db.weeklyPackage.create({
+        data: {
+          id: 'assign-test-slot-package',
+          name: 'assign-test-slot-paket',
+          price: 35000,
+          isPublished: true,
+          weekStart: new Date('2026-12-14T00:00:00Z'),
+          weekEnd: new Date('2026-12-20T23:59:59Z'),
+          deliveryDays: 6,
+          packageDays: {
+            create: [
+              {
+                dayOfWeek: 1,
+                mealSlot: 'LUNCH',
+                price: 35000,
+                menuName: 'Menu Senin Siang',
+                packageItems: { create: [{ menuItemName: 'Nasi putih', itemPrice: 10000 }] },
+              },
+              {
+                dayOfWeek: 1,
+                mealSlot: 'DINNER',
+                price: 40000,
+                menuName: 'Menu Senin Malam',
+                packageItems: { create: [{ menuItemName: 'Nasi putih', itemPrice: 10000 }] },
+              },
+            ],
+          },
+        },
+      });
+
+      const lunchOrder = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: pkg.id,
+          status: 'PAID',
+          totalAmount: 35000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-14T00:00:00Z'),
+          weekEnd: new Date('2026-12-20T23:59:59Z'),
+          orderDays: {
+            create: {
+              dayOfWeek: 1,
+              mealSlot: 'LUNCH',
+              quantity: 1,
+              status: 'SCHEDULED',
+              dayPrice: 35000,
+              deliveryFee: 0,
+            },
+          },
+        },
+        include: { orderDays: true },
+      });
+      lunchDayId = lunchOrder.orderDays[0].id;
+
+      const dinnerOrder = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: pkg.id,
+          status: 'PAID',
+          totalAmount: 120000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-14T00:00:00Z'),
+          weekEnd: new Date('2026-12-20T23:59:59Z'),
+          orderDays: {
+            create: {
+              dayOfWeek: 1,
+              mealSlot: 'DINNER',
+              quantity: 3,
+              status: 'SCHEDULED',
+              dayPrice: 40000,
+              deliveryFee: 0,
+            },
+          },
+        },
+        include: { orderDays: true },
+      });
+      dinnerDayId = dinnerOrder.orderDays[0].id;
+    });
+
+    it('satu sesi = satu penugasan; 3 box tetap 1 stop dan LUNCH/DINNER terpisah', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: SLOT_DATE },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        totalAssignable: number;
+        totalUnassignable: number;
+        totalBoxes: number;
+        assignments: Array<{
+          id: string;
+          orderDayId: string;
+          courierId: string;
+          mealSlot: string;
+          quantity: number;
+          unassignable: boolean;
+        }>;
+      };
+      expect(body.totalAssignable).toBe(2);
+      expect(body.totalUnassignable).toBe(0);
+      // 1 box LUNCH + 3 box DINNER.
+      expect(body.totalBoxes).toBe(4);
+
+      const lunch = body.assignments.find((a) => a.orderDayId === lunchDayId);
+      const dinner = body.assignments.find((a) => a.orderDayId === dinnerDayId);
+      if (!lunch || !dinner) throw new Error('Penugasan sesi tidak lengkap');
+      expect(lunch.mealSlot).toBe('LUNCH');
+      expect(lunch.quantity).toBe(1);
+      expect(lunch.unassignable).toBe(false);
+      expect(dinner.mealSlot).toBe('DINNER');
+      // 3 box tetap satu stop (satu penugasan).
+      expect(dinner.quantity).toBe(3);
+      // Kurir yang sama memegang LUNCH dan DINNER sebagai dua penugasan.
+      expect(lunch.courierId).toBe(dinner.courierId);
+      expect(lunch.id).not.toBe(dinner.id);
+    });
+
+    it('generate dengan slot hanya memproses sesi tersebut', async () => {
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: SLOT_DATE, slot: 'DINNER' },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as { assignments: Array<{ mealSlot: string }> };
+      expect(body.assignments.length).toBeGreaterThan(0);
+      for (const item of body.assignments) {
+        expect(item.mealSlot).toBe('DINNER');
+      }
+    });
+
+    it('kapasitas per jadwal: LUNCH penuh tidak menghalangi DINNER', async () => {
+      await setCapacity(1);
+
+      // Order LUNCH kedua pada tanggal yang sama.
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: 'assign-test-slot-package',
+          status: 'PAID',
+          totalAmount: 35000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-14T00:00:00Z'),
+          weekEnd: new Date('2026-12-20T23:59:59Z'),
+          orderDays: {
+            create: {
+              dayOfWeek: 1,
+              mealSlot: 'LUNCH',
+              quantity: 1,
+              status: 'SCHEDULED',
+              dayPrice: 35000,
+              deliveryFee: 0,
+            },
+          },
+        },
+      });
+
+      const res = await postAuth(
+        '/api/v1/admin/assignments/generate',
+        { date: SLOT_DATE },
+        testState.adminAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        totalAssignable: number;
+        totalUnassignable: number;
+        assignments: Array<{
+          orderDayId: string;
+          mealSlot: string;
+          unassignable: boolean;
+          reason: string | null;
+        }>;
+      };
+      // 2 stop LUNCH + 1 stop DINNER layak ditugaskan; satu LUNCH tidak kebagian.
+      expect(body.totalAssignable).toBe(3);
+      expect(body.totalUnassignable).toBe(1);
+
+      const dinner = body.assignments.find((a) => a.orderDayId === dinnerDayId);
+      if (!dinner) throw new Error('Penugasan DINNER tidak ditemukan');
+      expect(dinner.unassignable).toBe(false);
+
+      const overflow = body.assignments.filter(
+        (a) => a.mealSlot === 'LUNCH' && a.unassignable,
+      );
+      expect(overflow.length).toBe(1);
+      expect(overflow[0].reason).toContain('Kapasitas kurir penuh');
+
+      await setCapacity(20);
+    });
+
+    afterAll(async () => {
+      await setCapacity(20);
+    });
+  });
 });

@@ -9,6 +9,7 @@ import {
   AssignmentPatchBodySchema,
   AssignmentGenerateResponseSchema,
   AssignmentPatchResponseSchema,
+  type MealSlot,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
@@ -114,7 +115,7 @@ app.post(
         400,
       );
     }
-    const { date: queryDate } = validation.data;
+    const { date: queryDate, slot: querySlot } = validation.data;
     const { id: adminId } = c.get('user');
 
     const settings = await getSettingValues();
@@ -155,9 +156,13 @@ app.post(
         ? capacityValue
         : 20;
 
+    // Sesi yang diproses: satu sesi bila `slot` diisi, atau kedua sesi sekaligus.
+    const sessionSlots: MealSlot[] = querySlot ? [querySlot] : ['LUNCH', 'DINNER'];
+
     const orderDays = await db.orderDay.findMany({
       where: {
         status: { in: ['SCHEDULED', 'IN_PRODUCTION', 'READY'] },
+        mealSlot: { in: sessionSlots },
         order: { status: 'PAID' },
       },
       include: {
@@ -178,7 +183,8 @@ app.post(
       orderDayId: string;
       orderId: string;
       dayOfWeek: number;
-      userId: string;
+      mealSlot: MealSlot;
+      quantity: number;
       lat: number;
       lng: number;
     };
@@ -186,6 +192,8 @@ app.post(
       orderDayId: string;
       orderId: string;
       dayOfWeek: number;
+      mealSlot: MealSlot;
+      quantity: number;
       reason: string;
     };
 
@@ -206,6 +214,8 @@ app.post(
           orderDayId: od.id,
           orderId: od.orderId,
           dayOfWeek: od.dayOfWeek,
+          mealSlot: od.mealSlot,
+          quantity: od.quantity,
           reason: 'Alamat default atau koordinat belum tersedia',
         });
         continue;
@@ -215,7 +225,8 @@ app.post(
         orderDayId: od.id,
         orderId: od.orderId,
         dayOfWeek: od.dayOfWeek,
-        userId: od.order.userId,
+        mealSlot: od.mealSlot,
+        quantity: od.quantity,
         lat: defaultAddress.latitude,
         lng: defaultAddress.longitude,
       });
@@ -226,18 +237,56 @@ app.post(
       orderBy: { createdAt: 'asc' },
     });
 
-    const points: RoutingPoint[] = eligible.map((e) => ({
-      id: e.orderDayId,
-      lat: e.lat,
-      lng: e.lng,
-    }));
-
-    const depot: RoutingPoint = { id: 'depot', lat: depotLat, lng: depotLng };
-    const clusters = clusterByCapacity({ depot, points, capacity });
+    if (eligible.length > 0 && couriers.length === 0) {
+      return c.json(
+        {
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Belum ada kurir aktif untuk menerima penugasan',
+          },
+        },
+        400,
+      );
+    }
 
     const eligibleById = new Map<string, EligiblePoint>();
     for (const e of eligible) {
       eligibleById.set(e.orderDayId, e);
+    }
+    const eligibleIds = new Set(eligible.map((e) => e.orderDayId));
+
+    // Beban penugasan yang sudah ada per (kurir, sesi) pada tanggal ini.
+    // OrderDay yang sedang diregenerasi tidak dihitung (akan diganti/dipertahankan).
+    const existingAssignments = await db.courierAssignment.findMany({
+      include: {
+        orderDay: { select: { dayOfWeek: true, mealSlot: true } },
+        order: { select: { weekStart: true } },
+      },
+    });
+
+    const existingByOrderDayId = new Map<string, { id: string; courierId: string; isManual: boolean }>();
+    const loadByCourierSlot = new Map<string, number>();
+
+    for (const assignment of existingAssignments) {
+      const assignmentDate = orderDayDateString(
+        assignment.order.weekStart,
+        assignment.orderDay.dayOfWeek,
+      );
+      if (assignmentDate !== queryDate) continue;
+      if (!sessionSlots.includes(assignment.orderDay.mealSlot)) continue;
+
+      if (eligibleIds.has(assignment.orderDayId)) {
+        existingByOrderDayId.set(assignment.orderDayId, {
+          id: assignment.id,
+          courierId: assignment.courierId,
+          isManual: assignment.isManual,
+        });
+        continue;
+      }
+
+      // Penugasan lain (mis. hasil edit manual) mengisi kapasitas jadwal ini.
+      const loadKey = `${assignment.courierId}|${assignment.orderDay.mealSlot}`;
+      loadByCourierSlot.set(loadKey, (loadByCourierSlot.get(loadKey) ?? 0) + 1);
     }
 
     const createdAssignments: Array<{
@@ -246,61 +295,113 @@ app.post(
       courierId: string;
     }> = [];
 
-    let courierIndex = 0;
+    let courierCursor = 0;
 
     await db.$transaction(async (tx) => {
-      for (const cluster of clusters) {
-        if (cluster.points.length === 0) continue;
-        const courier = couriers[courierIndex % couriers.length];
-        courierIndex += 1;
+      for (const slot of sessionSlots) {
+        const sessionPoints = eligible.filter((e) => e.mealSlot === slot);
+        if (sessionPoints.length === 0) continue;
 
-        for (const point of cluster.points) {
-          const data = eligibleById.get(point.id);
-          if (!data) continue;
+        const sessionById = new Map<string, EligiblePoint>();
+        for (const sessionPoint of sessionPoints) {
+          sessionById.set(sessionPoint.orderDayId, sessionPoint);
+        }
 
-          const existing = await tx.courierAssignment.findFirst({
-            where: { orderId: data.orderId },
-          });
+        const points: RoutingPoint[] = sessionPoints.map((e) => ({
+          id: e.orderDayId,
+          lat: e.lat,
+          lng: e.lng,
+        }));
+        const depot: RoutingPoint = { id: 'depot', lat: depotLat, lng: depotLng };
+        const clusters = clusterByCapacity({ depot, points, capacity });
 
-          if (existing) {
-            if (existing.isManual) {
-              createdAssignments.push({
-                id: existing.id,
-                orderDayId: data.orderDayId,
-                courierId: existing.courierId,
-              });
-              continue;
+        for (const cluster of clusters) {
+          if (cluster.points.length === 0) continue;
+
+          // Kurir pertama (rotasi) yang masih punya ruang pada jadwal sesi ini.
+          let chosen: { id: string } | null = null;
+          for (let i = 0; i < couriers.length; i += 1) {
+            const candidate = couriers[(courierCursor + i) % couriers.length];
+            const candidateLoad = loadByCourierSlot.get(`${candidate.id}|${slot}`) ?? 0;
+            if (candidateLoad + cluster.points.length <= capacity) {
+              chosen = candidate;
+              break;
             }
-            await tx.courierAssignment.delete({ where: { id: existing.id } });
           }
 
-          const created = await tx.courierAssignment.create({
-            data: {
-              orderId: data.orderId,
-              courierId: courier.id,
-              assignedBy: adminId,
-              isManual: false,
-            },
-          });
-
-          await tx.auditLog.create({
-            data: {
-              userId: adminId,
-              action: 'ASSIGNMENT_CREATE',
-              entityType: 'CourierAssignment',
-              entityId: created.id,
-              newValues: {
-                courierId: courier.id,
+          if (!chosen) {
+            // Semua kurir penuh pada jadwal ini: laporkan, jangan buat penugasan.
+            for (const point of cluster.points) {
+              const data = sessionById.get(point.id);
+              if (!data) continue;
+              unassignable.push({
                 orderDayId: data.orderDayId,
-              },
-            },
-          });
+                orderId: data.orderId,
+                dayOfWeek: data.dayOfWeek,
+                mealSlot: data.mealSlot,
+                quantity: data.quantity,
+                reason: `Kapasitas kurir penuh pada jadwal ${slot} (maksimal ${capacity} paket per jadwal)`,
+              });
+            }
+            continue;
+          }
 
-          createdAssignments.push({
-            id: created.id,
-            orderDayId: data.orderDayId,
-            courierId: courier.id,
-          });
+          const chosenLoadKey = `${chosen.id}|${slot}`;
+          loadByCourierSlot.set(
+            chosenLoadKey,
+            (loadByCourierSlot.get(chosenLoadKey) ?? 0) + cluster.points.length,
+          );
+          courierCursor += 1;
+
+          for (const point of cluster.points) {
+            const data = sessionById.get(point.id);
+            if (!data) continue;
+
+            // Idempotensi per sesi: penugasan hasil edit manual tidak ditimpa.
+            const existing = existingByOrderDayId.get(data.orderDayId);
+            if (existing) {
+              if (existing.isManual) {
+                createdAssignments.push({
+                  id: existing.id,
+                  orderDayId: data.orderDayId,
+                  courierId: existing.courierId,
+                });
+                continue;
+              }
+              await tx.courierAssignment.delete({ where: { id: existing.id } });
+            }
+
+            const created = await tx.courierAssignment.create({
+              data: {
+                orderId: data.orderId,
+                orderDayId: data.orderDayId,
+                courierId: chosen.id,
+                assignedBy: adminId,
+                isManual: false,
+              },
+            });
+
+            await tx.auditLog.create({
+              data: {
+                userId: adminId,
+                action: 'ASSIGNMENT_CREATE',
+                entityType: 'CourierAssignment',
+                entityId: created.id,
+                newValues: {
+                  courierId: chosen.id,
+                  orderDayId: data.orderDayId,
+                  mealSlot: data.mealSlot,
+                  quantity: data.quantity,
+                },
+              },
+            });
+
+            createdAssignments.push({
+              id: created.id,
+              orderDayId: data.orderDayId,
+              courierId: chosen.id,
+            });
+          }
         }
       }
     });
@@ -321,6 +422,8 @@ app.post(
         courierId: a.courierId,
         courierEmail: detail?.courier.email ?? null,
         dayOfWeek: eligibleData ? eligibleData.dayOfWeek : 0,
+        mealSlot: eligibleData ? eligibleData.mealSlot : 'LUNCH',
+        quantity: eligibleData ? eligibleData.quantity : 1,
         status: '',
         isManual: detail ? detail.isManual : false,
         unassignable: false,
@@ -337,10 +440,13 @@ app.post(
       if (od) item.status = od.status;
     }
 
+    const totalBoxes = eligible.reduce((sum, e) => sum + e.quantity, 0);
+
     const response = {
       date: queryDate,
       totalAssignable: eligible.length,
       totalUnassignable: unassignable.length,
+      totalBoxes,
       assignments: [
         ...assignments,
         ...unassignable.map((u) => ({
@@ -350,6 +456,8 @@ app.post(
           courierId: '',
           courierEmail: null,
           dayOfWeek: u.dayOfWeek,
+          mealSlot: u.mealSlot,
+          quantity: u.quantity,
           status: '',
           isManual: false,
           unassignable: true,
@@ -394,9 +502,8 @@ app.patch(
     const assignment = await db.courierAssignment.findUnique({
       where: { id },
       include: {
-        order: {
-          include: { orderDays: true },
-        },
+        orderDay: { select: { dayOfWeek: true, mealSlot: true } },
+        order: { select: { weekStart: true } },
         courier: true,
       },
     });
@@ -428,26 +535,29 @@ app.patch(
         );
       }
 
-      const orderDays = assignment.order.orderDays;
-      let targetDate: string | null = null;
-      if (orderDays.length > 0) {
-        const od = orderDays[0];
-        targetDate = orderDayDateString(assignment.order.weekStart, od.dayOfWeek);
-      }
+      // Kapasitas dihitung per jadwal = (tanggal, sesi). Satu sesi = satu stop,
+      // berapa pun jumlah box-nya.
+      const targetDate = orderDayDateString(
+        assignment.order.weekStart,
+        assignment.orderDay.dayOfWeek,
+      );
+      const targetSlot = assignment.orderDay.mealSlot;
 
-      let sameDateAssignments = 0;
-      if (targetDate) {
-        const targetAssignments = await db.courierAssignment.findMany({
-          where: { courierId: courierId },
-          include: { order: { include: { orderDays: true } } },
-        });
-        for (const ta of targetAssignments) {
-          for (const taOd of ta.order.orderDays) {
-            const taDate = orderDayDateString(ta.order.weekStart, taOd.dayOfWeek);
-            if (taDate === targetDate) {
-              sameDateAssignments += 1;
-            }
-          }
+      const targetAssignments = await db.courierAssignment.findMany({
+        where: { courierId: courierId },
+        include: {
+          orderDay: { select: { dayOfWeek: true, mealSlot: true } },
+          order: { select: { weekStart: true } },
+        },
+      });
+
+      let sameScheduleAssignments = 0;
+      for (const ta of targetAssignments) {
+        if (ta.id === assignment.id) continue;
+        if (ta.orderDay.mealSlot !== targetSlot) continue;
+        const taDate = orderDayDateString(ta.order.weekStart, ta.orderDay.dayOfWeek);
+        if (taDate === targetDate) {
+          sameScheduleAssignments += 1;
         }
       }
 
@@ -458,12 +568,12 @@ app.patch(
           ? capacityValue
           : 20;
 
-      if (sameDateAssignments + 1 > capacity) {
+      if (sameScheduleAssignments + 1 > capacity) {
         return c.json(
           {
             error: {
               code: 'VALIDATION_ERROR',
-              message: `Kapasitas kurir terlampaui (maksimal ${capacity} paket per tanggal)`,
+              message: `Kapasitas kurir terlampaui pada jadwal ${targetSlot} (maksimal ${capacity} paket per jadwal)`,
             },
           },
           400,

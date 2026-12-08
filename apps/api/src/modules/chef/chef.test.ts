@@ -330,6 +330,165 @@ describe('Chef recap & ready (M7)', () => {
     });
   });
 
+  describe('GET /chef/recap?date= per sesi (LUNCH/DINNER) + jumlah box', () => {
+    const SLOT_DATE = '2027-01-04'; // Senin pada minggu 2027-01-04 .. 2027-01-10
+    let lunchDayId = '';
+    let dinnerDayId = '';
+
+    beforeAll(async () => {
+      const userA = await db.user.findUnique({ where: { email: USER_A_EMAIL } });
+      if (!userA) throw new Error('User A tidak ditemukan');
+
+      const pkg = await db.weeklyPackage.create({
+        data: {
+          id: 'chef-test-slot-package',
+          name: 'chef-test-slot-paket',
+          price: 35000,
+          isPublished: true,
+          weekStart: new Date('2027-01-04T00:00:00Z'),
+          weekEnd: new Date('2027-01-10T23:59:59Z'),
+          deliveryDays: 6,
+          packageDays: {
+            create: [
+              {
+                dayOfWeek: 1,
+                mealSlot: 'LUNCH',
+                price: 35000,
+                menuName: 'Menu Senin Siang',
+                packageItems: {
+                  create: [
+                    { menuItemName: 'Nasi putih', itemPrice: 10000 },
+                    { menuItemName: 'Ayam panggang', itemPrice: 25000 },
+                  ],
+                },
+              },
+              {
+                dayOfWeek: 1,
+                mealSlot: 'DINNER',
+                price: 40000,
+                menuName: 'Menu Senin Malam',
+                packageItems: {
+                  create: [
+                    { menuItemName: 'Nasi putih', itemPrice: 10000 },
+                    { menuItemName: 'Ikan bakar', itemPrice: 20000 },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      });
+
+      const lunchOrder = await db.order.create({
+        data: {
+          userId: userA.id,
+          weeklyPackageId: pkg.id,
+          status: 'PAID',
+          totalAmount: 35000,
+          deliveryFee: 0,
+          weekStart: new Date('2027-01-04T00:00:00Z'),
+          weekEnd: new Date('2027-01-10T23:59:59Z'),
+          orderDays: {
+            create: {
+              dayOfWeek: 1,
+              mealSlot: 'LUNCH',
+              quantity: 1,
+              status: 'SCHEDULED',
+              dayPrice: 35000,
+              deliveryFee: 0,
+              note: 'Tanpa sambal',
+            },
+          },
+        },
+        include: { orderDays: true },
+      });
+      lunchDayId = lunchOrder.orderDays[0].id;
+
+      const dinnerOrder = await db.order.create({
+        data: {
+          userId: userA.id,
+          weeklyPackageId: pkg.id,
+          status: 'PAID',
+          totalAmount: 120000,
+          deliveryFee: 0,
+          weekStart: new Date('2027-01-04T00:00:00Z'),
+          weekEnd: new Date('2027-01-10T23:59:59Z'),
+          orderDays: {
+            create: {
+              dayOfWeek: 1,
+              mealSlot: 'DINNER',
+              quantity: 3,
+              status: 'SCHEDULED',
+              dayPrice: 40000,
+              deliveryFee: 0,
+              note: 'Pedas',
+            },
+          },
+        },
+        include: { orderDays: true },
+      });
+      dinnerDayId = dinnerOrder.orderDays[0].id;
+    });
+
+    it('boxes = total box dan items = porsi (item per box x jumlah box)', async () => {
+      const res = await getAuth(`/api/v1/chef/recap?date=${SLOT_DATE}`, testState.chefAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        totalOrderDays: number;
+        boxes: number;
+        items: Array<{ menuItemName: string; jumlah: number }>;
+      };
+      expect(body.totalOrderDays).toBe(2);
+      // LUNCH 1 box + DINNER 3 box.
+      expect(body.boxes).toBe(4);
+
+      const nasi = body.items.find((i) => i.menuItemName === 'Nasi putih');
+      const ayam = body.items.find((i) => i.menuItemName === 'Ayam panggang');
+      const ikan = body.items.find((i) => i.menuItemName === 'Ikan bakar');
+      expect(nasi?.jumlah).toBe(4); // 1 porsi LUNCH + 3 porsi DINNER
+      expect(ayam?.jumlah).toBe(1); // hanya LUNCH
+      expect(ikan?.jumlah).toBe(3); // hanya DINNER
+    });
+
+    it('sessions memisahkan LUNCH dan DINNER beserta jumlah box', async () => {
+      const res = await getAuth(`/api/v1/chef/recap?date=${SLOT_DATE}`, testState.chefAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        sessions: Array<{
+          orderDayId: string;
+          mealSlot: string;
+          quantity: number;
+          items: string[];
+          note: string | null;
+        }>;
+      };
+      expect(body.sessions.length).toBe(2);
+      const lunch = body.sessions.find((s) => s.mealSlot === 'LUNCH');
+      const dinner = body.sessions.find((s) => s.mealSlot === 'DINNER');
+      if (!lunch || !dinner) throw new Error('Sesi LUNCH/DINNER tidak lengkap');
+      expect(lunch.orderDayId).toBe(lunchDayId);
+      expect(lunch.quantity).toBe(1);
+      expect(lunch.items).toEqual(['Nasi putih', 'Ayam panggang']);
+      expect(dinner.orderDayId).toBe(dinnerDayId);
+      expect(dinner.quantity).toBe(3);
+      expect(dinner.items).toEqual(['Nasi putih', 'Ikan bakar']);
+    });
+
+    it('catatan per sesi membawa mealSlot', async () => {
+      const res = await getAuth(`/api/v1/chef/recap?date=${SLOT_DATE}`, testState.chefAccessToken);
+      const body = res.body as {
+        notes: Array<{ orderDayId: string; mealSlot: string; note: string | null }>;
+      };
+      expect(body.notes.length).toBe(2);
+      const lunchNote = body.notes.find((n) => n.orderDayId === lunchDayId);
+      const dinnerNote = body.notes.find((n) => n.orderDayId === dinnerDayId);
+      expect(lunchNote?.mealSlot).toBe('LUNCH');
+      expect(lunchNote?.note).toBe('Tanpa sambal');
+      expect(dinnerNote?.mealSlot).toBe('DINNER');
+      expect(dinnerNote?.note).toBe('Pedas');
+    });
+  });
+
   describe('POST /chef/days/:id/ready', () => {
     it('tanpa token -> 401', async () => {
       const res = await postAuth(`/api/v1/chef/days/${testState.orderAIdSeninDayId}/ready`, {});
