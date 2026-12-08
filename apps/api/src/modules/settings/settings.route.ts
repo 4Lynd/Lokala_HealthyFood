@@ -10,6 +10,10 @@ import {
   MAX_DELIVERY_RADIUS_KM_KEY,
   MEAL_SLOT_WINDOWS_KEY,
   MEAL_SLOT_WINDOWS_DEFAULT,
+  ORDER_CUTOFF_HOURS_KEY,
+  ORDER_CUTOFF_HOURS_DEFAULT,
+  CANCELLATION_WINDOW_HOURS_KEY,
+  CANCELLATION_WINDOW_HOURS_DEFAULT,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
@@ -98,6 +102,12 @@ app.get(
     }
     if (!(MEAL_SLOT_WINDOWS_KEY in result)) {
       result[MEAL_SLOT_WINDOWS_KEY] = MEAL_SLOT_WINDOWS_DEFAULT;
+    }
+    if (typeof result[ORDER_CUTOFF_HOURS_KEY] !== 'number') {
+      result[ORDER_CUTOFF_HOURS_KEY] = ORDER_CUTOFF_HOURS_DEFAULT;
+    }
+    if (typeof result[CANCELLATION_WINDOW_HOURS_KEY] !== 'number') {
+      result[CANCELLATION_WINDOW_HOURS_KEY] = CANCELLATION_WINDOW_HOURS_DEFAULT;
     }
     return c.json(result, 200);
   },

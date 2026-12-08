@@ -4,11 +4,14 @@ import {
   OrderCreateSchema,
   OrderResponseSchema,
   OrderNoteSchema,
+  sessionDeadlineUtc,
+  isPastDeadline,
   type MealSlot,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
 import { loadDeliveryConfig, quoteDelivery } from '../../lib/delivery';
+import { loadScheduleSettings } from '../../lib/schedule-settings';
 
 const app = new Hono<{ Variables: AuthVariables }>();
 
@@ -50,43 +53,6 @@ function sanitizeNote(note: string | null | undefined): string | null {
   return cleaned.slice(0, 200) || null;
 }
 
-// Baca setting cut-off time (JSON { hour, minute, timezone }) dari DB.
-async function getCutOffSetting() {
-  const setting = await db.setting.findUnique({ where: { key: 'cut_off_time' } });
-  if (!setting) return null;
-  const value = setting.value as { hour?: number; minute?: number; timezone?: string } | null;
-  if (!value || typeof value.hour !== 'number' || typeof value.minute !== 'number') return null;
-  return value;
-}
-
-// Apakah sekarang (di timezone pengaturan) sudah lewat jam cut-off hari ini?
-function isPastCutOff(cutOff: {
-  hour?: number | undefined;
-  minute?: number | undefined;
-  timezone?: string | undefined;
-}): boolean {
-  const tz = cutOff.timezone ?? 'Asia/Jakarta';
-  const hour = cutOff.hour ?? 0;
-  const minute = cutOff.minute ?? 0;
-  const now = new Date();
-  const options: Intl.DateTimeFormatOptions = {
-    timeZone: tz,
-    hour12: false,
-    hour: 'numeric',
-    minute: 'numeric',
-  };
-  const parts = new Intl.DateTimeFormat('en-GB', options).formatToParts(now);
-  let nowHour = 0;
-  let nowMinute = 0;
-  for (const part of parts) {
-    if (part.type === 'hour') nowHour = Number(part.value);
-    if (part.type === 'minute') nowMinute = Number(part.value);
-  }
-  const nowMinutes = nowHour * 60 + nowMinute;
-  const cutOffMinutes = hour * 60 + minute;
-  return nowMinutes >= cutOffMinutes;
-}
-
 // ---- POST /api/v1/orders (USER: pilih paket + hari; total dihitung server) ----
 app.post(
   '/orders',
@@ -106,20 +72,6 @@ app.post(
     if (!address) {
       return c.json(
         { error: { code: 'CONFLICT', message: 'Alamat wajib diisi sebelum checkout' } },
-        409,
-      );
-    }
-
-    // Tolak jika lewat cut-off (U-06 batas waktu pemesanan).
-    const cutOff = await getCutOffSetting();
-    if (cutOff && isPastCutOff(cutOff)) {
-      return c.json(
-        {
-          error: {
-            code: 'CONFLICT',
-            message: 'Pesanan ditolak: sudah melewati jam cut-off untuk hari ini',
-          },
-        },
         409,
       );
     }
@@ -197,6 +149,8 @@ app.post(
       );
     }
 
+    const scheduleSettings = await loadScheduleSettings();
+
     // Key paket per (hari, sesi).
     const dayMap = new Map<string, typeof pkg.packageDays[0]>();
     for (const day of pkg.packageDays) {
@@ -235,6 +189,26 @@ app.post(
             },
           },
           400,
+        );
+      }
+
+      // Batas pemesanan (U-06): dihitung N jam sebelum chefStart sesi itu (WIB).
+      const orderDeadline = sessionDeadlineUtc({
+        weekStart,
+        dayOfWeek: day.dayOfWeek,
+        mealSlot: day.mealSlot,
+        windows: scheduleSettings.windows,
+        hoursBeforeChefStart: scheduleSettings.orderCutoffHours,
+      });
+      if (isPastDeadline(now, orderDeadline)) {
+        return c.json(
+          {
+            error: {
+              code: 'CONFLICT',
+              message: `Pesanan ditolak: batas pemesanan untuk hari ${day.dayOfWeek} sesi ${day.mealSlot} sudah lewat`,
+            },
+          },
+          409,
         );
       }
 

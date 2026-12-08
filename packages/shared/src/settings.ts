@@ -127,8 +127,15 @@ export const MEAL_SLOT_WINDOWS_DEFAULT: MealSlotWindows = {
   },
 };
 
+export const ORDER_CUTOFF_HOURS_KEY = 'order_cutoff_hours';
+export const ORDER_CUTOFF_HOURS_DEFAULT = 12;
+export const CANCELLATION_WINDOW_HOURS_KEY = 'cancellation_window_hours';
+export const CANCELLATION_WINDOW_HOURS_DEFAULT = 12;
+
 /** Semua setting yang punya validasi khusus (dipakai PATCH /admin/settings). */
 export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodType<unknown>> = {
   ...DELIVERY_SETTING_VALUE_SCHEMAS,
   [MEAL_SLOT_WINDOWS_KEY]: MealSlotWindowsSchema,
+  [ORDER_CUTOFF_HOURS_KEY]: NonNegativeIntSettingSchema,
+  [CANCELLATION_WINDOW_HOURS_KEY]: NonNegativeIntSettingSchema,
 };

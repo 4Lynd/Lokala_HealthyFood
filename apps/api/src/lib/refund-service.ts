@@ -8,6 +8,8 @@
 // R-09 (audit log setiap aksi).
 import { db } from '../lib/db';
 import { Prisma } from '@lokala/db';
+import { isPastDeadline, sessionDeadlineUtc } from '@lokala/shared';
+import { loadScheduleSettings } from './schedule-settings';
 type RefundStatus = Prisma.RefundGetPayload<object>['status'];
 
 const REFUND_SEQUENCE_KEY = 'refund_sequence';
@@ -124,11 +126,13 @@ export async function requestCancelDay({
   dayId,
   userId,
   reason,
+  now = new Date(),
 }: {
   orderId: string;
   dayId: string;
   userId: string;
   reason?: string | null;
+  now?: Date;
 }) {
   const order = await db.order.findUnique({
     where: { id: orderId },
@@ -136,6 +140,7 @@ export async function requestCancelDay({
       id: true,
       userId: true,
       status: true,
+      weekStart: true,
       payment: { select: { id: true, status: true, amount: true } },
     },
   });
@@ -180,6 +185,19 @@ export async function requestCancelDay({
     });
     if (!orderDay || orderDay.orderId !== order.id) {
       throw new Error('ORDER_DAY_NOT_FOUND');
+    }
+
+    // R-01: pembatalan harus diajukan sebelum batas waktu (default 12 jam sebelum chefStart sesi).
+    const scheduleSettings = await loadScheduleSettings(tx);
+    const cancelDeadline = sessionDeadlineUtc({
+      weekStart: order.weekStart,
+      dayOfWeek: orderDay.dayOfWeek,
+      mealSlot: orderDay.mealSlot,
+      windows: scheduleSettings.windows,
+      hoursBeforeChefStart: scheduleSettings.cancellationWindowHours,
+    });
+    if (isPastDeadline(now, cancelDeadline)) {
+      throw new Error('CANCELLATION_DEADLINE_PASSED');
     }
 
     // R-02: hanya SCHEDULED yang bisa dibatalkan. Conditional update agar atomic.

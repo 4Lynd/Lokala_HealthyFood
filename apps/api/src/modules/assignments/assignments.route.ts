@@ -9,6 +9,7 @@ import {
   AssignmentPatchBodySchema,
   AssignmentGenerateResponseSchema,
   AssignmentPatchResponseSchema,
+  orderDayDateString,
   type MealSlot,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
@@ -45,48 +46,6 @@ async function parseJson(c: { req: { json: () => unknown } }): Promise<unknown> 
   } catch {
     return {};
   }
-}
-
-// ---- Helper: tanggal kalender (YYYY-MM-DD, Asia/Jakarta) dari order day ----
-// Sama dengan chef.route.ts: weekStart (UTC) + dayOfWeek, zona Asia/Jakarta.
-const WD_SHORT_TO_DOW: Record<string, number> = {
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-  Sun: 7,
-};
-
-const jakartaDateParts = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Jakarta',
-  hour12: false,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  weekday: 'short',
-});
-
-function orderDayDateString(weekStart: Date, dayOfWeek: number): string {
-  const wsParts = jakartaDateParts.formatToParts(weekStart);
-  const get = (type: string) => Number(wsParts.find((p) => p.type === type)?.value);
-  const wsYear = get('year');
-  const wsMonth = get('month');
-  const wsDay = get('day');
-  const wsWd = wsParts.find((p) => p.type === 'weekday')?.value;
-  const wsDayOfWeek = WD_SHORT_TO_DOW[wsWd ?? ''];
-  let add = dayOfWeek - wsDayOfWeek;
-  if (add < 0) add += 7;
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
-  const target = new Date(
-    Date.UTC(wsYear, wsMonth - 1, wsDay, 12, 0, 0) + add * MS_PER_DAY,
-  );
-  const tp = jakartaDateParts.formatToParts(target);
-  const ty = Number(tp.find((p) => p.type === 'year')?.value);
-  const tm = Number(tp.find((p) => p.type === 'month')?.value);
-  const td = Number(tp.find((p) => p.type === 'day')?.value);
-  return `${String(ty).padStart(4, '0')}-${String(tm).padStart(2, '0')}-${String(td).padStart(2, '0')}`;
 }
 
 // ---- Ambil setting penting (depot, sektor, kapasitas) ----

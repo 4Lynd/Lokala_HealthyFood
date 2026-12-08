@@ -123,6 +123,17 @@ app.post(
           409,
         );
       }
+      if (code === 'CANCELLATION_DEADLINE_PASSED') {
+        return c.json(
+          {
+            error: {
+              code: 'CONFLICT',
+              message: 'Pembatalan ditolak: batas waktu pembatalan untuk sesi ini sudah lewat',
+            },
+          },
+          409,
+        );
+      }
       if (code === 'ORDER_DAY_NOT_ELIGIBLE') {
         return c.json(
           {

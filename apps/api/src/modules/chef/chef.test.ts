@@ -34,6 +34,9 @@ interface TestState {
 const testState: TestState = {};
 
 async function cleanupEmails(emails: string[]): Promise<void> {
+  await db.refundItem.deleteMany({ where: { refund: { orderDay: { order: { weeklyPackageId: { startsWith: 'chef-test-' } } } } } });
+  await db.refund.deleteMany({ where: { orderDay: { order: { weeklyPackageId: { startsWith: 'chef-test-' } } } } });
+  await db.payment.deleteMany({ where: { order: { weeklyPackageId: { startsWith: 'chef-test-' } } } });
   for (const email of emails) {
     await db.refreshToken.deleteMany({ where: { user: { email } } });
     await db.user.deleteMany({ where: { email } });
@@ -556,6 +559,193 @@ describe('Chef recap & ready (M7)', () => {
       );
       expect(res.status).toBe(404);
       expect((res.body as { error: { code: string } }).error.code).toBe('NOT_FOUND');
+    });
+  });
+
+  describe('POST /chef/days/:id/start + rekap tanpa CANCEL_PENDING', () => {
+    const START_DATE = '2027-03-01'; // Senin pada minggu 2027-03-01 .. 2027-03-07
+    const WEEK_START = new Date('2027-03-01T00:00:00Z');
+    const WEEK_END = new Date('2027-03-07T23:59:59Z');
+    const ids = {
+      success: '',
+      inProduction: '',
+      concurrent: '',
+      refundOrder: '',
+      refundDay: '',
+    };
+
+    async function createPaidDay(
+      userId: string,
+      packageId: string,
+      status: 'SCHEDULED' | 'IN_PRODUCTION',
+      withPayment: boolean,
+    ): Promise<{ orderId: string; dayId: string }> {
+      const order = await db.order.create({
+        data: {
+          userId,
+          weeklyPackageId: packageId,
+          status: 'PAID',
+          totalAmount: 35000,
+          deliveryFee: 0,
+          weekStart: WEEK_START,
+          weekEnd: WEEK_END,
+          orderDays: {
+            create: { dayOfWeek: 1, mealSlot: 'LUNCH', status, dayPrice: 35000, deliveryFee: 0 },
+          },
+        },
+        include: { orderDays: true },
+      });
+      if (withPayment) {
+        await db.payment.create({
+          data: {
+            orderId: order.id,
+            method: 'QRIS',
+            status: 'PAID',
+            amount: 35000,
+            providerRef: `chef-test-ref-${order.id}`,
+            paidAt: new Date(),
+          },
+        });
+      }
+      return { orderId: order.id, dayId: order.orderDays[0].id };
+    }
+
+    async function recapSessions(): Promise<Array<{ orderDayId: string; status: string }>> {
+      const res = await getAuth(`/api/v1/chef/recap?date=${START_DATE}`, testState.chefAccessToken);
+      expect(res.status).toBe(200);
+      return (res.body as { sessions: Array<{ orderDayId: string; status: string }> }).sessions;
+    }
+
+    beforeAll(async () => {
+      const userA = await db.user.findUnique({ where: { email: USER_A_EMAIL } });
+      if (!userA) throw new Error('User A tidak ditemukan');
+      const pkg = await db.weeklyPackage.create({
+        data: {
+          id: 'chef-test-start-package',
+          name: 'chef-test-start-paket',
+          price: 35000,
+          isPublished: true,
+          weekStart: WEEK_START,
+          weekEnd: WEEK_END,
+          deliveryDays: 6,
+          packageDays: {
+            create: [
+              {
+                dayOfWeek: 1,
+                mealSlot: 'LUNCH',
+                price: 35000,
+                menuName: 'Menu Senin Siang',
+                packageItems: { create: [{ menuItemName: 'Nasi putih', itemPrice: 10000 }] },
+              },
+            ],
+          },
+        },
+      });
+      ids.success = (await createPaidDay(userA.id, pkg.id, 'SCHEDULED', false)).dayId;
+      ids.inProduction = (await createPaidDay(userA.id, pkg.id, 'IN_PRODUCTION', false)).dayId;
+      ids.concurrent = (await createPaidDay(userA.id, pkg.id, 'SCHEDULED', false)).dayId;
+      const refundOrder = await createPaidDay(userA.id, pkg.id, 'SCHEDULED', true);
+      ids.refundOrder = refundOrder.orderId;
+      ids.refundDay = refundOrder.dayId;
+    });
+
+    it('tanpa token -> 401', async () => {
+      const res = await postAuth(`/api/v1/chef/days/${ids.success}/start`, {});
+      expect(res.status).toBe(401);
+    });
+
+    it('peran USER, ADMIN, COURIER -> 403', async () => {
+      for (const token of [testState.userAAccessToken, testState.adminAccessToken, testState.courierAccessToken]) {
+        const res = await postAuth(`/api/v1/chef/days/${ids.success}/start`, {}, token);
+        expect(res.status).toBe(403);
+        expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+      }
+      const od = await db.orderDay.findUnique({ where: { id: ids.success } });
+      expect(od?.status).toBe('SCHEDULED');
+    });
+
+    it('id tidak ada -> 404', async () => {
+      const res = await postAuth('/api/v1/chef/days/day-id-yang-tidak-ada/start', {}, testState.chefAccessToken);
+      expect(res.status).toBe(404);
+      expect((res.body as { error: { code: string } }).error.code).toBe('NOT_FOUND');
+    });
+
+    it('order belum PAID -> 403', async () => {
+      const res = await postAuth(
+        `/api/v1/chef/days/${testState.orderCSeninDayId}/start`,
+        {},
+        testState.chefAccessToken,
+      );
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+
+    it('CHEF start SCHEDULED -> IN_PRODUCTION (200) + status log oleh chef', async () => {
+      const res = await postAuth(`/api/v1/chef/days/${ids.success}/start`, {}, testState.chefAccessToken);
+      expect(res.status).toBe(200);
+      const body = res.body as { id: string; status: string };
+      expect(body.id).toBe(ids.success);
+      expect(body.status).toBe('IN_PRODUCTION');
+
+      const od = await db.orderDay.findUnique({ where: { id: ids.success } });
+      expect(od?.status).toBe('IN_PRODUCTION');
+
+      const chef = await db.user.findUnique({ where: { email: CHEF_EMAIL } });
+      const log = await db.statusLog.findFirst({
+        where: { entityType: 'OrderDay', entityId: ids.success, newStatus: 'IN_PRODUCTION' },
+      });
+      if (!log || !chef) throw new Error('status log atau chef tidak ditemukan');
+      expect(log.userId).toBe(chef.id);
+      expect(log.oldStatus).toBe('SCHEDULED');
+    });
+
+    it('start pada status selain SCHEDULED (IN_PRODUCTION) -> 409', async () => {
+      const res = await postAuth(`/api/v1/chef/days/${ids.inProduction}/start`, {}, testState.chefAccessToken);
+      expect(res.status).toBe(409);
+      expect((res.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+    });
+
+    it('start dua kali bersamaan -> hanya satu sukses', async () => {
+      const [r1, r2] = await Promise.all([
+        postAuth(`/api/v1/chef/days/${ids.concurrent}/start`, {}, testState.chefAccessToken),
+        postAuth(`/api/v1/chef/days/${ids.concurrent}/start`, {}, testState.chefAccessToken),
+      ]);
+      expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+      const logs = await db.statusLog.count({
+        where: { entityType: 'OrderDay', entityId: ids.concurrent, newStatus: 'IN_PRODUCTION' },
+      });
+      expect(logs).toBe(1);
+    });
+
+    it('CANCEL_PENDING tidak muncul di rekap; ditolak admin -> SCHEDULED dan muncul lagi', async () => {
+      const before = await recapSessions();
+      const seen = before.find((s) => s.orderDayId === ids.refundDay);
+      expect(seen?.status).toBe('SCHEDULED');
+
+      const cancel = await postAuth(
+        `/api/v1/orders/${ids.refundOrder}/days/${ids.refundDay}/cancel`,
+        { reason: 'Batal untuk uji rekap' },
+        testState.userAAccessToken,
+      );
+      expect(cancel.status).toBe(201);
+      const refundId = (cancel.body as { id: string }).id;
+
+      const pending = await recapSessions();
+      expect(pending.some((s) => s.orderDayId === ids.refundDay)).toBe(false);
+
+      const reject = await request(
+        'PATCH',
+        '/api/v1/admin/refunds',
+        { refundId, action: 'REJECT', rejectionReason: 'Ditolak untuk uji' },
+        { Authorization: `Bearer ${testState.adminAccessToken}` },
+      );
+      expect(reject.status).toBe(200);
+
+      const od = await db.orderDay.findUnique({ where: { id: ids.refundDay } });
+      expect(od?.status).toBe('SCHEDULED');
+      const after = await recapSessions();
+      const back = after.find((s) => s.orderDayId === ids.refundDay);
+      expect(back?.status).toBe('SCHEDULED');
     });
   });
 });

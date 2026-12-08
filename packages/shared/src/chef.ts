@@ -70,3 +70,16 @@ export const ChefDayReadyResponseSchema = z.object({
 });
 
 export type ChefDayReadyResponse = z.infer<typeof ChefDayReadyResponseSchema>;
+
+// Param + respons POST /chef/days/:id/start (SCHEDULED -> IN_PRODUCTION).
+export const ChefDayStartParamSchema = ChefDayReadyParamSchema;
+
+export type ChefDayStartParam = z.infer<typeof ChefDayStartParamSchema>;
+
+export const ChefDayStartResponseSchema = z.object({
+  id: z.string(),
+  dayOfWeek: z.number().int().min(1).max(7),
+  status: z.enum(['IN_PRODUCTION']),
+});
+
+export type ChefDayStartResponse = z.infer<typeof ChefDayStartResponseSchema>;

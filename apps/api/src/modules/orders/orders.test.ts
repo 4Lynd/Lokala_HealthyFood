@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@lokala/db';
 
 const db = new PrismaClient();
@@ -89,8 +89,8 @@ async function setCutOff(hour: number, minute: number) {
 
 function makeWeekRange() {
   const now = Date.now();
-  const weekStart = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const weekEnd = new Date(now + 5 * 24 * 60 * 60 * 1000).toISOString();
+  const weekStart = new Date(now - 60_000).toISOString();
+  const weekEnd = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
   return { weekStart, weekEnd };
 }
 
@@ -214,7 +214,7 @@ describe('Orders (M4)', () => {
         packageDays: {
           create: [
             {
-              dayOfWeek: 1, // Senin
+              dayOfWeek: 4, // Kamis
               mealSlot: 'LUNCH',
               price: 40000,
               menuName: 'Menu Senin',
@@ -226,7 +226,7 @@ describe('Orders (M4)', () => {
               },
             },
             {
-              dayOfWeek: 1, // Senin DINNER
+              dayOfWeek: 4, // Kamis DINNER
               mealSlot: 'DINNER',
               price: 50000,
               menuName: 'Menu Senin Malam',
@@ -238,7 +238,7 @@ describe('Orders (M4)', () => {
               },
             },
             {
-              dayOfWeek: 2, // Selasa
+              dayOfWeek: 5, // Jumat
               mealSlot: 'LUNCH',
               price: 42000,
               menuName: 'Menu Selasa',
@@ -250,7 +250,7 @@ describe('Orders (M4)', () => {
               },
             },
             {
-              dayOfWeek: 2, // Selasa DINNER
+              dayOfWeek: 5, // Jumat DINNER
               mealSlot: 'DINNER',
               price: 52000,
               menuName: 'Menu Selasa Malam',
@@ -262,7 +262,7 @@ describe('Orders (M4)', () => {
               },
             },
             {
-              dayOfWeek: 3, // Rabu LUNCH, harga sesi belum ditetapkan (tiruan baris hasil backfill)
+              dayOfWeek: 6, // Sabtu LUNCH, harga sesi belum ditetapkan (tiruan baris hasil backfill)
               mealSlot: 'LUNCH',
               price: 0,
               menuName: 'Menu Rabu',
@@ -294,7 +294,7 @@ describe('Orders (M4)', () => {
     it('menolak tanpa token (401)', async () => {
       const res = await postAuth('/api/v1/orders', {
         weeklyPackageId: packageId,
-        days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }],
+        days: [{ dayOfWeek: 4, mealSlot: 'LUNCH' }],
       });
       expect(res.status).toBe(401);
     });
@@ -314,7 +314,7 @@ describe('Orders (M4)', () => {
     it('tolak jika belum ada alamat (409)', async () => {
       const res = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: packageId, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
+        { weeklyPackageId: packageId, days: [{ dayOfWeek: 4, mealSlot: 'LUNCH' }] },
         { Authorization: `Bearer ${userBAccessToken}` },
       );
       expect(res.status).toBe(409);
@@ -345,8 +345,8 @@ describe('Orders (M4)', () => {
         {
           weeklyPackageId: packageId,
           days: [
-            { dayOfWeek: 1, mealSlot: 'LUNCH' },
-            { dayOfWeek: 2, mealSlot: 'LUNCH' },
+            { dayOfWeek: 4, mealSlot: 'LUNCH' },
+            { dayOfWeek: 5, mealSlot: 'LUNCH' },
           ],
         },
         { Authorization: `Bearer ${userAAccessToken}` },
@@ -370,11 +370,11 @@ describe('Orders (M4)', () => {
       expect(body.deliveryFee).toBe(0);
       expect(body.orderDays.length).toBe(2);
       const senin = expectDefined(
-        body.orderDays.find((d) => d.dayOfWeek === 1 && d.mealSlot === 'LUNCH'),
+        body.orderDays.find((d) => d.dayOfWeek === 4 && d.mealSlot === 'LUNCH'),
         'OrderDay Senin LUNCH tidak ditemukan',
       );
       const selasa = expectDefined(
-        body.orderDays.find((d) => d.dayOfWeek === 2 && d.mealSlot === 'LUNCH'),
+        body.orderDays.find((d) => d.dayOfWeek === 5 && d.mealSlot === 'LUNCH'),
         'OrderDay Selasa LUNCH tidak ditemukan',
       );
       expect(senin.dayPrice).toBe(70000);
@@ -391,7 +391,7 @@ describe('Orders (M4)', () => {
       await setCutOff(23, 59);
       const res = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: packageId, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
+        { weeklyPackageId: packageId, days: [{ dayOfWeek: 4, mealSlot: 'LUNCH' }] },
         { Authorization: 'Bearer ' + userAAccessToken },
       );
       expect(res.status).toBe(201);
@@ -412,8 +412,8 @@ describe('Orders (M4)', () => {
         {
           weeklyPackageId: packageId,
           days: [
-            { dayOfWeek: 1, mealSlot: 'LUNCH' },
-            { dayOfWeek: 1, mealSlot: 'DINNER' },
+            { dayOfWeek: 4, mealSlot: 'LUNCH' },
+            { dayOfWeek: 4, mealSlot: 'DINNER' },
           ],
         },
         { Authorization: 'Bearer ' + userAAccessToken },
@@ -444,8 +444,8 @@ describe('Orders (M4)', () => {
         {
           weeklyPackageId: packageId,
           days: [
-            { dayOfWeek: 1, mealSlot: 'LUNCH' },
-            { dayOfWeek: 1, mealSlot: 'LUNCH' },
+            { dayOfWeek: 4, mealSlot: 'LUNCH' },
+            { dayOfWeek: 4, mealSlot: 'LUNCH' },
           ],
         },
         { Authorization: 'Bearer ' + userAAccessToken },
@@ -467,7 +467,7 @@ describe('Orders (M4)', () => {
     it('menolak input tanpa mealSlot karena sesi wajib dipilih (400)', async () => {
       const res = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: packageId, days: [{ dayOfWeek: 1 }] },
+        { weeklyPackageId: packageId, days: [{ dayOfWeek: 4 }] },
         { Authorization: 'Bearer ' + userAAccessToken },
       );
       expect(res.status).toBe(400);
@@ -482,8 +482,8 @@ describe('Orders (M4)', () => {
           totalAmount: 1000,
           deliveryFee: 50000,
           days: [
-            { dayOfWeek: 2, mealSlot: 'LUNCH', dayPrice: 1, price: 1 },
-            { dayOfWeek: 2, mealSlot: 'DINNER', dayPrice: 1, price: 1 },
+            { dayOfWeek: 5, mealSlot: 'LUNCH', dayPrice: 1, price: 1 },
+            { dayOfWeek: 5, mealSlot: 'DINNER', dayPrice: 1, price: 1 },
           ],
         },
         { Authorization: 'Bearer ' + userAAccessToken },
@@ -512,14 +512,14 @@ describe('Orders (M4)', () => {
     it('menolak memesan sesi yang harga paketnya masih 0 (400)', async () => {
       const res = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: packageId, days: [{ dayOfWeek: 3, mealSlot: 'LUNCH' }] },
+        { weeklyPackageId: packageId, days: [{ dayOfWeek: 6, mealSlot: 'LUNCH' }] },
         { Authorization: 'Bearer ' + userAAccessToken },
       );
       expect(res.status).toBe(400);
       expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
     });
 
-    it('tolak setelah cut-off (409)', async () => {
+    it('cut-off per sesi: sebelum dan sesudah batas untuk LUNCH dan DINNER', async () => {
       // User B siapkan alamat.
       await putAuth(
         '/api/v1/me/address',
@@ -532,21 +532,77 @@ describe('Orders (M4)', () => {
         { Authorization: `Bearer ${userBAccessToken}` },
       );
 
-      // Set cut-off ke jam 0 (sudah lewat kapan pun setelah midnight).
-      await setCutOff(0, 0);
+      // Paket dengan weekStart lintas tengah malam UTC (2026-12-06T17:00:00Z = Senin 2026-12-07 WIB).
+      const cutoffPkg = await db.weeklyPackage.create({
+        data: {
+          name: 'orders-cutoff-pkg',
+          price: 0,
+          isPublished: true,
+          weekStart: new Date('2026-12-06T17:00:00.000Z'),
+          weekEnd: new Date('2026-12-13T16:59:59.000Z'),
+          deliveryDays: 6,
+          packageDays: {
+            create: [
+              { dayOfWeek: 3, mealSlot: 'LUNCH', price: 40000, menuName: 'Rabu Siang' },
+              { dayOfWeek: 3, mealSlot: 'DINNER', price: 45000, menuName: 'Rabu Malam' },
+            ],
+          },
+        },
+      });
 
-      const res = await postAuth(
-        '/api/v1/orders',
-        { weeklyPackageId: packageId, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
-        { Authorization: `Bearer ${userBAccessToken}` },
-      );
-      expect(res.status).toBe(409);
-      expect((res.body as { error: { code: string } }).error.code).toBe(
-        'CONFLICT',
-      );
+      try {
+        vi.useFakeTimers({ toFake: ['Date'] });
 
-      // Kembalikan cut-off ke masa depan agar tes lain tidak terpengaruh.
-      await setCutOff(23, 59);
+        // Rabu (dayOfWeek=3) = 2026-12-09 WIB.
+        // LUNCH chefStart 08:00 WIB -> batas 12 jam sebelum = 2026-12-08 20:00 WIB.
+        vi.setSystemTime(new Date('2026-12-08T19:59:00+07:00'));
+        const loginBeforeLunch = await login(USER_B_EMAIL, TEST_PASSWORD);
+        const tokenBeforeLunch = (loginBeforeLunch.body as { accessToken: string }).accessToken;
+        const okLunch = await postAuth(
+          '/api/v1/orders',
+          { weeklyPackageId: cutoffPkg.id, days: [{ dayOfWeek: 3, mealSlot: 'LUNCH' }] },
+          { Authorization: `Bearer ${tokenBeforeLunch}` },
+        );
+        expect(okLunch.status).toBe(201);
+
+        vi.setSystemTime(new Date('2026-12-08T20:01:00+07:00'));
+        const loginAfterLunch = await login(USER_B_EMAIL, TEST_PASSWORD);
+        const tokenAfterLunch = (loginAfterLunch.body as { accessToken: string }).accessToken;
+        const lateLunch = await postAuth(
+          '/api/v1/orders',
+          { weeklyPackageId: cutoffPkg.id, days: [{ dayOfWeek: 3, mealSlot: 'LUNCH' }] },
+          { Authorization: `Bearer ${tokenAfterLunch}` },
+        );
+        expect(lateLunch.status).toBe(409);
+        expect((lateLunch.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+
+        // DINNER chefStart 13:00 WIB -> batas 12 jam sebelum = 2026-12-09 01:00 WIB.
+        // Pada 2026-12-09 00:59 WIB, LUNCH sudah tutup tapi DINNER masih boleh.
+        vi.setSystemTime(new Date('2026-12-09T00:59:00+07:00'));
+        const loginBeforeDinner = await login(USER_B_EMAIL, TEST_PASSWORD);
+        const tokenBeforeDinner = (loginBeforeDinner.body as { accessToken: string }).accessToken;
+        const okDinner = await postAuth(
+          '/api/v1/orders',
+          { weeklyPackageId: cutoffPkg.id, days: [{ dayOfWeek: 3, mealSlot: 'DINNER' }] },
+          { Authorization: `Bearer ${tokenBeforeDinner}` },
+        );
+        expect(okDinner.status).toBe(201);
+
+        vi.setSystemTime(new Date('2026-12-09T01:01:00+07:00'));
+        const loginAfterDinner = await login(USER_B_EMAIL, TEST_PASSWORD);
+        const tokenAfterDinner = (loginAfterDinner.body as { accessToken: string }).accessToken;
+        const lateDinner = await postAuth(
+          '/api/v1/orders',
+          { weeklyPackageId: cutoffPkg.id, days: [{ dayOfWeek: 3, mealSlot: 'DINNER' }] },
+          { Authorization: `Bearer ${tokenAfterDinner}` },
+        );
+        expect(lateDinner.status).toBe(409);
+        expect((lateDinner.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+      } finally {
+        vi.useRealTimers();
+        await db.order.deleteMany({ where: { weeklyPackageId: cutoffPkg.id } });
+        await db.weeklyPackage.delete({ where: { id: cutoffPkg.id } });
+      }
     });
   });
 
@@ -618,7 +674,7 @@ describe('Orders (M4)', () => {
     it('sanitasi hapus tag HTML (200, note bersih)', async () => {
       const orderAId = expectDefined(testState.orderAId, 'order A belum dibuat');
       const selasaDay = await db.orderDay.findFirst({
-        where: { orderId: orderAId, dayOfWeek: 2, mealSlot: 'LUNCH' },
+        where: { orderId: orderAId, dayOfWeek: 5, mealSlot: 'LUNCH' },
         select: { id: true },
       });
       const selasaDayId = expectDefined(selasaDay, 'OrderDay Selasa LUNCH tidak ditemukan').id;
@@ -670,8 +726,8 @@ describe('Orders (M4)', () => {
   });
 
   describe('Ongkir (jarak garis lurus depot → alamat)', () => {
-    const SENIN_LUNCH = { dayOfWeek: 1, mealSlot: 'LUNCH' };
-    const SENIN_DINNER = { dayOfWeek: 1, mealSlot: 'DINNER' };
+    const SENIN_LUNCH = { dayOfWeek: 4, mealSlot: 'LUNCH' };
+    const SENIN_DINNER = { dayOfWeek: 4, mealSlot: 'DINNER' };
 
     interface OrderBody {
       id: string;
@@ -855,8 +911,8 @@ describe('Orders (M4)', () => {
     it('ongkir dihitung per sesi, bukan per box (2 box, 2 sesi)', async () => {
       await setDefaultAddressCoords(USER_A_EMAIL, latitudeAtDistanceKm(12), TEST_DEPOT_LNG);
       const res = await createOrderForUserA([
-        { dayOfWeek: 1, mealSlot: 'LUNCH', quantity: 2 },
-        { dayOfWeek: 2, mealSlot: 'LUNCH', quantity: 2 },
+        { dayOfWeek: 4, mealSlot: 'LUNCH', quantity: 2 },
+        { dayOfWeek: 5, mealSlot: 'LUNCH', quantity: 2 },
       ]);
       expect(res.status).toBe(201);
       const body = res.body as OrderBody;
@@ -869,8 +925,8 @@ describe('Orders (M4)', () => {
     it('dua sesi di hari yang sama dengan 2 box: ongkir 2x sesi', async () => {
       await setDefaultAddressCoords(USER_A_EMAIL, latitudeAtDistanceKm(12), TEST_DEPOT_LNG);
       const res = await createOrderForUserA([
-        { dayOfWeek: 1, mealSlot: 'LUNCH', quantity: 2 },
-        { dayOfWeek: 1, mealSlot: 'DINNER', quantity: 2 },
+        { dayOfWeek: 4, mealSlot: 'LUNCH', quantity: 2 },
+        { dayOfWeek: 4, mealSlot: 'DINNER', quantity: 2 },
       ]);
       expect(res.status).toBe(201);
       const body = res.body as OrderBody;

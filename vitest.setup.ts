@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { assertTestDatabaseUrl } from './apps/api/src/test-support/database-guard';
 
 
 // Muat .env.test (jika ada). Variabel yang sudah ada di environment tidak ditimpa.
@@ -23,17 +24,11 @@ if (!url) {
   throw new Error('TEST_DATABASE_URL belum diatur. Buat file .env.test (lihat .env.example).');
 }
 
-let dbName = '';
-try {
-  dbName = new URL(url).pathname.replace(/^\//, '');
-} catch {
-  throw new Error('TEST_DATABASE_URL bukan URL yang valid.');
-}
-if (dbName !== 'marketfood_test') {
-  throw new Error(
-    `Test hanya boleh berjalan di database "marketfood_test" (ditemukan: "${dbName}"). Dibatalkan.`,
-  );
-}
+// Pengaman: daftar izin, "_test", host lokal, dan larangan timesheet (lihat database-guard.ts).
+assertTestDatabaseUrl(url);
 
 // Semua kode yang membaca DATABASE_URL (Prisma, apps/api) akan memakai database test.
 process.env.DATABASE_URL = url;
+
+// Pemeriksaan ulang pada nilai akhir, sebelum PrismaClient dibuat.
+assertTestDatabaseUrl(process.env.DATABASE_URL);

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@lokala/db';
 
 const db = new PrismaClient();
@@ -95,8 +95,8 @@ describe('Refund (M6)', () => {
     testState.adminAccessToken = (resAdmin.body as { accessToken: string }).accessToken;
 
     const now = Date.now();
-    const weekStart = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
-    const weekEnd = new Date(now + 5 * 24 * 60 * 60 * 1000).toISOString();
+    const weekStart = new Date(now + 2 * 24 * 60 * 60 * 1000).toISOString();
+    const weekEnd = new Date(now + 9 * 24 * 60 * 60 * 1000).toISOString();
 
     const pkg = await db.weeklyPackage.create({
       data: {
@@ -206,7 +206,7 @@ describe('Refund (M6)', () => {
           // 70000 harga sesi + 9000 ongkir.
           totalAmount: 79000,
           deliveryFee: 9000,
-          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekStart: new Date(now + 2 * 24 * 60 * 60 * 1000),
           weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
           orderDays: {
             create: [{ dayOfWeek: 3, status: 'SCHEDULED', dayPrice: 70000, deliveryFee: 9000 }],
@@ -261,7 +261,7 @@ describe('Refund (M6)', () => {
           // (50000 x 2 box) + 9000 ongkir = 109000.
           totalAmount: 109000,
           deliveryFee: 9000,
-          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekStart: new Date(now + 2 * 24 * 60 * 60 * 1000),
           weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
           orderDays: {
             create: [
@@ -397,7 +397,7 @@ describe('Refund (M6)', () => {
           status: 'PAID',
           totalAmount: 100000,
           deliveryFee: 0,
-          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekStart: new Date(now + 2 * 24 * 60 * 60 * 1000),
           weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
           orderDays: {
             create: [
@@ -474,7 +474,7 @@ describe('Refund (M6)', () => {
           status: 'PAID',
           totalAmount: 50000,
           deliveryFee: 0,
-          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekStart: new Date(now + 2 * 24 * 60 * 60 * 1000),
           weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
           orderDays: {
             create: [{ dayOfWeek: 5, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 }],
@@ -527,7 +527,7 @@ describe('Refund (M6)', () => {
           status: 'PAID',
           totalAmount: 50000,
           deliveryFee: 0,
-          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekStart: new Date(now + 2 * 24 * 60 * 60 * 1000),
           weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
           orderDays: {
             create: [
@@ -598,7 +598,7 @@ describe('Refund (M6)', () => {
           status: 'PAID',
           totalAmount: 100000,
           deliveryFee: 0,
-          weekStart: new Date(now - 2 * 24 * 60 * 60 * 1000),
+          weekStart: new Date(now + 2 * 24 * 60 * 60 * 1000),
           weekEnd: new Date(now + 5 * 24 * 60 * 60 * 1000),
           orderDays: {
             create: [
@@ -653,6 +653,148 @@ describe('Refund (M6)', () => {
       const odB = await db.orderDay.findUnique({ where: { id: dayIdB } });
       expect(odA!.status).toBe('CANCELLED');
       expect(odB!.status).toBe('CANCELLED');
+    });
+  });
+
+  describe('Batas waktu pembatalan per sesi (R-01)', () => {
+    it('mengizinkan 1 menit sebelum batas, menolak tepat di batas & sesudah batas, dan DINNER tetap boleh saat LUNCH sudah lewat', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const packageId = testState.packageId;
+      if (!packageId) throw new Error('Package tidak ditemukan');
+
+      // weekStart lintas tengah malam UTC: 2026-12-06T17:00:00Z = Senin 2026-12-07 WIB.
+      // dayOfWeek = 3 (Rabu) = 2026-12-09 WIB.
+      // LUNCH chefStart 08:00 WIB -> batas 12 jam sebelum = 2026-12-08 20:00 WIB.
+      // DINNER chefStart 13:00 WIB -> batas 12 jam sebelum = 2026-12-09 01:00 WIB.
+      const createPaidOrder = async (suffix: string, mealSlot: 'LUNCH' | 'DINNER') => {
+        const order = await db.order.create({
+          data: {
+            userId: user.id,
+            weeklyPackageId: packageId,
+            status: 'PAID',
+            totalAmount: 50000,
+            deliveryFee: 0,
+            weekStart: new Date('2026-12-06T17:00:00.000Z'),
+            weekEnd: new Date('2026-12-13T16:59:59.000Z'),
+            orderDays: {
+              create: [{ dayOfWeek: 3, mealSlot, status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 }],
+            },
+          },
+          include: { orderDays: true },
+        });
+        await db.payment.create({
+          data: {
+            orderId: order.id,
+            method: 'QRIS',
+            status: 'PAID',
+            amount: 50000,
+            providerRef: `refund-deadline-ref-${suffix}`,
+            paidAt: new Date(),
+          },
+        });
+        return { orderId: order.id, dayId: order.orderDays[0].id };
+      };
+
+      const oBefore = await createPaidOrder('before', 'LUNCH');
+      const oExact = await createPaidOrder('exact', 'LUNCH');
+      const oAfter = await createPaidOrder('after', 'LUNCH');
+      const oDinner = await createPaidOrder('dinner', 'DINNER');
+
+      try {
+        vi.useFakeTimers({ toFake: ['Date'] });
+
+        // 1) 1 menit sebelum batas LUNCH (19:59 WIB) -> 201
+        vi.setSystemTime(new Date('2026-12-08T19:59:00+07:00'));
+        const tokenBefore = ((await login(USER_EMAIL, TEST_PASSWORD)).body as { accessToken: string }).accessToken;
+        const resBefore = await postAuth(
+          `/api/v1/orders/${oBefore.orderId}/days/${oBefore.dayId}/cancel`,
+          { reason: '1 menit sebelum batas' },
+          tokenBefore,
+        );
+        expect(resBefore.status).toBe(201);
+
+        // 2) Tepat di batas LUNCH (20:00 WIB) -> 409
+        vi.setSystemTime(new Date('2026-12-08T20:00:00+07:00'));
+        const tokenExact = ((await login(USER_EMAIL, TEST_PASSWORD)).body as { accessToken: string }).accessToken;
+        const resExact = await postAuth(
+          `/api/v1/orders/${oExact.orderId}/days/${oExact.dayId}/cancel`,
+          { reason: 'Tepat di batas' },
+          tokenExact,
+        );
+        expect(resExact.status).toBe(409);
+
+        // 3) Sesudah batas LUNCH (20:01 WIB) -> 409
+        vi.setSystemTime(new Date('2026-12-08T20:01:00+07:00'));
+        const tokenAfter = ((await login(USER_EMAIL, TEST_PASSWORD)).body as { accessToken: string }).accessToken;
+        const resAfter = await postAuth(
+          `/api/v1/orders/${oAfter.orderId}/days/${oAfter.dayId}/cancel`,
+          { reason: 'Sesudah batas' },
+          tokenAfter,
+        );
+        expect(resAfter.status).toBe(409);
+
+        // 4) Saat batas LUNCH sudah lewat (21:00 WIB), DINNER hari yang sama masih boleh -> 201
+        vi.setSystemTime(new Date('2026-12-08T21:00:00+07:00'));
+        const tokenDinner = ((await login(USER_EMAIL, TEST_PASSWORD)).body as { accessToken: string }).accessToken;
+        const resDinner = await postAuth(
+          `/api/v1/orders/${oDinner.orderId}/days/${oDinner.dayId}/cancel`,
+          { reason: 'Batalkan sesi DINNER' },
+          tokenDinner,
+        );
+        expect(resDinner.status).toBe(201);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('Pembatalan hanya untuk SCHEDULED', () => {
+    it('409 pengajuan pada hari IN_PRODUCTION ditolak, status tetap dan tanpa refund', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const packageId = testState.packageId;
+      if (!packageId) throw new Error('Package tidak ditemukan');
+
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: packageId,
+          status: 'PAID',
+          totalAmount: 50000,
+          deliveryFee: 0,
+          weekStart: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(Date.now() + 37 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [{ dayOfWeek: 5, status: 'IN_PRODUCTION', dayPrice: 50000, deliveryFee: 0 }],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const dayId = order.orderDays[0].id;
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 50000,
+          providerRef: 'refund-test-provider-ref-in-production',
+          paidAt: new Date(),
+        },
+      });
+
+      const res = await postAuth(
+        `/api/v1/orders/${order.id}/days/${dayId}/cancel`,
+        { reason: 'Sudah dimasak' },
+        testState.userAAccessToken,
+      );
+      expect(res.status).toBe(409);
+      expect((res.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+
+      const od = await db.orderDay.findUnique({ where: { id: dayId } });
+      expect(od?.status).toBe('IN_PRODUCTION');
+      const refundCount = await db.refund.count({ where: { orderDayId: dayId } });
+      expect(refundCount).toBe(0);
     });
   });
 

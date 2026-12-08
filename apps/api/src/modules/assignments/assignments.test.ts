@@ -779,6 +779,93 @@ describe('Admin assignments (M8)', () => {
       await setCapacity(20);
     });
 
+    it('chef dan assignments memberi tanggal WIB yang sama untuk OrderDay yang sama (lintas tengah malam)', async () => {
+      const CHEF_EMAIL = 'assign-test-chef-sync@example.com';
+      await cleanupEmails([CHEF_EMAIL]);
+      const { hashPassword } = await import('../../lib/auth');
+      const passwordHash = await hashPassword(TEST_PASSWORD);
+      await db.user.create({
+        data: { email: CHEF_EMAIL, passwordHash, role: 'CHEF' },
+      });
+
+      const chefLogin = await login(CHEF_EMAIL, TEST_PASSWORD);
+      const chefToken = (chefLogin.body as { accessToken: string }).accessToken;
+
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+
+      // 2026-12-20T17:00:00Z = Senin 2026-12-21 00:00 WIB -> dayOfWeek 2 = Selasa 2026-12-22 WIB.
+      const syncPkg = await db.weeklyPackage.create({
+        data: {
+          name: 'assign-test-sync-pkg',
+          price: 50000,
+          isPublished: true,
+          weekStart: new Date('2026-12-20T17:00:00.000Z'),
+          weekEnd: new Date('2026-12-27T16:59:59.000Z'),
+          deliveryDays: 6,
+          packageDays: {
+            create: [{ dayOfWeek: 2, mealSlot: 'LUNCH', price: 50000, menuName: 'Selasa Siang' }],
+          },
+        },
+      });
+      const syncOrder = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: syncPkg.id,
+          status: 'PAID',
+          totalAmount: 50000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-20T17:00:00.000Z'),
+          weekEnd: new Date('2026-12-27T16:59:59.000Z'),
+          orderDays: {
+            create: [
+              {
+                dayOfWeek: 2,
+                mealSlot: 'LUNCH',
+                quantity: 1,
+                status: 'SCHEDULED',
+                dayPrice: 50000,
+                deliveryFee: 0,
+              },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const syncDayId = syncOrder.orderDays[0].id;
+
+      try {
+        const chefRes = await request('GET', '/api/v1/chef/recap?date=2026-12-22', undefined, {
+          Authorization: `Bearer ${chefToken}`,
+        });
+        expect(chefRes.status).toBe(200);
+        const chefBody = chefRes.body as {
+          date: string;
+          sessions: Array<{ orderDayId: string }>;
+        };
+        expect(chefBody.date).toBe('2026-12-22');
+        expect(chefBody.sessions.some((s) => s.orderDayId === syncDayId)).toBe(true);
+
+        const assignRes = await postAuth(
+          '/api/v1/admin/assignments/generate',
+          { date: '2026-12-22' },
+          testState.adminAccessToken,
+        );
+        expect(assignRes.status).toBe(200);
+        const assignBody = assignRes.body as {
+          date: string;
+          assignments: Array<{ orderDayId: string }>;
+        };
+        expect(assignBody.date).toBe('2026-12-22');
+        expect(assignBody.assignments.some((a) => a.orderDayId === syncDayId)).toBe(true);
+      } finally {
+        await db.courierAssignment.deleteMany({ where: { orderDayId: syncDayId } });
+        await db.order.delete({ where: { id: syncOrder.id } });
+        await db.weeklyPackage.delete({ where: { id: syncPkg.id } });
+        await cleanupEmails([CHEF_EMAIL]);
+      }
+    });
+
     afterAll(async () => {
       await setCapacity(20);
     });

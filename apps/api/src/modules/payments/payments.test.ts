@@ -55,8 +55,8 @@ async function login(email: string, password: string) {
 
 function makeWeekRange() {
   const now = Date.now();
-  const weekStart = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const weekEnd = new Date(now + 5 * 24 * 60 * 60 * 1000).toISOString();
+  const weekStart = new Date(now - 60_000).toISOString();
+  const weekEnd = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
   return { weekStart, weekEnd };
 }
 
@@ -128,10 +128,10 @@ describe('Payments + Invoice (M5)', () => {
         packageDays: {
           create: [
             {
-              dayOfWeek: 1,
+              dayOfWeek: 4,
               mealSlot: 'LUNCH',
               price: 40000,
-              menuName: 'Menu Senin',
+              menuName: 'Menu Kamis',
               packageItems: {
                 create: [
                   { menuItemName: 'Nasi', itemPrice: 10000 },
@@ -140,10 +140,10 @@ describe('Payments + Invoice (M5)', () => {
               },
             },
             {
-              dayOfWeek: 2,
+              dayOfWeek: 5,
               mealSlot: 'LUNCH',
               price: 45000,
-              menuName: 'Menu Selasa',
+              menuName: 'Menu Jumat',
               packageItems: {
                 create: [
                   { menuItemName: 'Nasi', itemPrice: 10000 },
@@ -259,8 +259,8 @@ describe('Payments + Invoice (M5)', () => {
         {
           weeklyPackageId: testState.packageId,
           days: [
-            { dayOfWeek: 1, mealSlot: 'LUNCH' },
-            { dayOfWeek: 2, mealSlot: 'LUNCH' },
+            { dayOfWeek: 4, mealSlot: 'LUNCH' },
+            { dayOfWeek: 5, mealSlot: 'LUNCH' },
           ],
         },
         testState.userAAccessToken,
@@ -304,7 +304,7 @@ describe('Payments + Invoice (M5)', () => {
       // Buat order untuk user B.
       const orderRes = await postAuth(
         '/api/v1/orders',
-        { weeklyPackageId: testState.packageId, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
+        { weeklyPackageId: testState.packageId, days: [{ dayOfWeek: 4, mealSlot: 'LUNCH' }] },
         testState.userBAccessToken,
       );
       expect(orderRes.status).toBe(201);
