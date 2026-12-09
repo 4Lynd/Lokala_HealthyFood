@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit -p apps/api/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/mobile/tsconfig.json && tsc --noEmit -p packages/db/tsconfig.json && tsc --noEmit -p packages/shared/tsconfig.json && tsc --noEmit -p packages/routing/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "dev": "turbo dev"
+    "dev": "turbo dev",
+    "check:api-types": "pnpm --filter @lokala/web generate:api && git diff --exit-code apps/web/lib/api-schema.d.ts"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^7.16.0",

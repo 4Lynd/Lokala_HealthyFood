@@ -1,97 +1,114 @@
-// POST /orders/:id/pay + GET /orders/:id/invoice (M5).
+// POST /orders/:id/pay (M5).
 // Source of truth: docs/PRD.md §6 P-03 (total dari server, tidak percaya client),
 // P-05 (lunas hanya webhook), P-09 (integer rupiah).
-import { Hono } from 'hono';
-import { z } from 'zod';
-import { PayRequestSchema } from '@lokala/shared';
+import { createRoute, z } from '@hono/zod-openapi';
+import { PayRequestSchema, PayResponseSchema } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { createPayment } from '../../lib/payment-service';
+import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 
-const app = new Hono<{ Variables: AuthVariables }>();
+const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
-function validateBody<T>(
-  schema: z.ZodType<T>,
-  body: unknown,
-): { ok: true; data: T } | { ok: false; message: string } {
-  const result = schema.safeParse(body);
-  if (!result.success) {
-    return { ok: false, message: result.error.issues[0]?.message ?? 'Input tidak valid' };
-  }
-  return { ok: true, data: result.data };
-}
-
-async function parseJson(c: { req: { json: () => unknown } }): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch {
-    return {};
-  }
-}
-
-app.onError((err, c) => {
-  return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
+const payOrderRoute = createRoute({
+  method: 'post',
+  path: '/orders/{id}/pay',
+  tags: ['Payments'],
+  summary: 'Buat pembayaran QRIS atau Virtual Account untuk pesanan',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('USER')] as const,
+  request: {
+    params: z.object({ id: z.string().min(1) }),
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: PayRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Pembayaran berhasil dibuat',
+      content: {
+        'application/json': {
+          schema: PayResponseSchema,
+        },
+      },
+    },
+    400: jsonErrorResponse('Input tidak valid atau bank belum diisi untuk VA'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Pesanan tidak ditemukan'),
+    409: jsonErrorResponse('Status pesanan tidak menunggu pembayaran atau pembayaran sudah ada'),
+    500: jsonErrorResponse('Terjadi kesalahan pada server'),
+  },
 });
 
 // ---- POST /api/v1/orders/:id/pay (USER: buat pembayaran QRIS/VA) ----
-app.post(
-  '/orders/:id/pay',
-  requireAuth,
-  requireRole('USER'),
-  async (c) => {
-    const { id: orderId } = c.req.param();
-    const { id: userId } = c.get('user');
+app.openapi(payOrderRoute, async (c) => {
+  const { id: orderId } = c.req.valid('param');
+  const { id: userId } = c.get('user');
+  const input = c.req.valid('json');
 
-    const validation = validateBody(PayRequestSchema, await parseJson(c));
-    if (!validation.ok) {
-      return c.json({ error: { code: 'VALIDATION_ERROR', message: validation.message } }, 400);
+  if (input.method === 'VA' && !input.bank) {
+    return c.json(
+      { error: { code: 'VALIDATION_ERROR', message: 'Bank wajib diisi untuk VA' } },
+      400,
+    );
+  }
+
+  try {
+    const result = await createPayment({
+      orderId,
+      userId,
+      method: input.method,
+      bank: input.bank ?? null,
+    });
+    return c.json(
+      PayResponseSchema.parse({
+        paymentId: result.paymentId,
+        method: result.method,
+        amount: result.amount,
+        providerRef: result.providerRef,
+        qrString: result.qrString,
+        vaNumber: result.vaNumber,
+        expiredAt:
+          result.expiredAt instanceof Date
+            ? result.expiredAt.toISOString()
+            : result.expiredAt,
+      }),
+      201,
+    );
+  } catch (err) {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'ORDER_NOT_FOUND') {
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan' } }, 404);
     }
-    const input = validation.data;
-
-    if (input.method === 'VA' && !input.bank) {
+    if (code === 'ORDER_NOT_OWNED') {
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan' } }, 404);
+    }
+    if (code === 'ORDER_NOT_PENDING_PAYMENT') {
       return c.json(
-        { error: { code: 'VALIDATION_ERROR', message: 'Bank wajib diisi untuk VA' } },
+        { error: { code: 'CONFLICT', message: 'Pesanan tidak dalam status menunggu pembayaran' } },
+        409,
+      );
+    }
+    if (code === 'PAYMENT_ALREADY_EXISTS') {
+      return c.json(
+        { error: { code: 'CONFLICT', message: 'Pembayaran sudah ada untuk pesanan ini' } },
+        409,
+      );
+    }
+    if (code === 'INVALID_AMOUNT') {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Total pesanan tidak valid' } },
         400,
       );
     }
-
-    try {
-      const result = await createPayment({
-        orderId,
-        userId,
-        method: input.method,
-        bank: input.bank ?? null,
-      });
-      return c.json(result, 201);
-    } catch (err: any) {
-      const code = err.message;
-      if (code === 'ORDER_NOT_FOUND') {
-        return c.json({ error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan' } }, 404);
-      }
-      if (code === 'ORDER_NOT_OWNED') {
-        return c.json({ error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan' } }, 404);
-      }
-      if (code === 'ORDER_NOT_PENDING_PAYMENT') {
-        return c.json(
-          { error: { code: 'CONFLICT', message: 'Pesanan tidak dalam status menunggu pembayaran' } },
-          409,
-        );
-      }
-      if (code === 'PAYMENT_ALREADY_EXISTS') {
-        return c.json(
-          { error: { code: 'CONFLICT', message: 'Pembayaran sudah ada untuk pesanan ini' } },
-          409,
-        );
-      }
-      if (code === 'INVALID_AMOUNT') {
-        return c.json(
-          { error: { code: 'VALIDATION_ERROR', message: 'Total pesanan tidak valid' } },
-          400,
-        );
-      }
-      return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
-    }
+    return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
   }
-);
+});
 
 export default app;
 export { app };

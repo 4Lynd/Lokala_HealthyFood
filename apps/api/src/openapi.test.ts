@@ -1,10 +1,24 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { PrismaClient } from '@lokala/db';
-import { PackageResponseSchema } from '@lokala/shared';
+import {
+  AddressResponseSchema,
+  OrderResponseSchema,
+  PackageResponseSchema,
+  PayResponseSchema,
+  RefundResponseSchema,
+} from '@lokala/shared';
 import { ErrorResponseSchema } from './lib/openapi';
 import { AuthTokenWithUserResponseSchema } from './modules/auth/auth.route';
+import {
+  OrderDetailResponseSchema,
+  OrderNoteResponseSchema,
+} from './modules/orders/orders.route';
 import { PackageDetailResponseSchema } from './modules/packages/packages.route';
+import { InvoiceDetailResponseSchema } from './modules/payments/invoice.route';
 
 const db = new PrismaClient();
 let app: { fetch: (request: Request) => Response | Promise<Response> };
@@ -25,14 +39,59 @@ type OpenAPIDoc = {
       string,
       {
         description?: string;
-        responses?: Record<string, unknown>;
+        parameters?: Array<{ name?: string; in?: string; required?: boolean }>;
+        responses?: Record<
+          string,
+          {
+            content?: Record<string, { schema?: Record<string, unknown> }>;
+          }
+        >;
       }
     >
   >;
 };
 
+const createdOrderIds: string[] = [];
+const savedSettingsBackup: Array<{ key: string; existed: boolean; value: unknown }> = [];
+
+async function backupAndSetSetting(key: string, value: unknown): Promise<void> {
+  const existing = await db.setting.findUnique({ where: { key } });
+  savedSettingsBackup.push({
+    key,
+    existed: Boolean(existing),
+    value: existing ? existing.value : null,
+  });
+  await db.setting.upsert({
+    where: { key },
+    create: { key, value: value as object },
+    update: { value: value as object },
+  });
+}
+
+async function restoreSettings(): Promise<void> {
+  for (const entry of savedSettingsBackup.reverse()) {
+    if (entry.existed) {
+      await db.setting.update({
+        where: { key: entry.key },
+        data: { value: entry.value as object },
+      });
+    } else {
+      await db.setting.deleteMany({ where: { key: entry.key } });
+    }
+  }
+}
+
 async function cleanup(): Promise<void> {
+  if (createdOrderIds.length > 0) {
+    await db.refundItem.deleteMany({ where: { refund: { orderDay: { orderId: { in: createdOrderIds } } } } });
+    await db.refund.deleteMany({ where: { orderDay: { orderId: { in: createdOrderIds } } } });
+    await db.invoice.deleteMany({ where: { orderId: { in: createdOrderIds } } });
+    await db.payment.deleteMany({ where: { orderId: { in: createdOrderIds } } });
+    await db.orderDay.deleteMany({ where: { orderId: { in: createdOrderIds } } });
+    await db.order.deleteMany({ where: { id: { in: createdOrderIds } } });
+  }
   for (const email of [ADMIN_EMAIL, USER_EMAIL]) {
+    await db.address.deleteMany({ where: { user: { email } } });
     await db.refreshToken.deleteMany({ where: { user: { email } } });
     await db.user.deleteMany({ where: { email } });
   }
@@ -65,11 +124,15 @@ async function rawRequest(
   return { status: res.status, contentType, text, json };
 }
 
-describe('OpenAPI-1 (health, auth, packages)', () => {
+describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, cancel)', () => {
   let adminToken = '';
   let userToken = '';
+  let userId = '';
   let createdPackageId = '';
   let createdDayId = '';
+  let orderIdForQris = '';
+  let orderDayIdForCancel = '';
+  let orderIdForVa = '';
 
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = 'test-access-secret-32-chars!!';
@@ -80,23 +143,35 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
 
     await cleanup();
 
+    await backupAndSetSetting('depot', {
+      latitude: -7.5755,
+      longitude: 110.8243,
+      address: 'Depot Surakarta',
+    });
+    await backupAndSetSetting('free_delivery_radius_km', 0);
+    await backupAndSetSetting('delivery_fee_per_km', 2000);
+    await backupAndSetSetting('max_delivery_radius_km', null);
+
     const { hashPassword } = await import('./lib/auth');
     const passwordHash = await hashPassword(TEST_PASSWORD);
 
     await db.user.create({
       data: { email: ADMIN_EMAIL, passwordHash, role: 'ADMIN' },
     });
-    await db.user.create({
+    const createdUser = await db.user.create({
       data: { email: USER_EMAIL, passwordHash, role: 'USER' },
+      select: { id: true },
     });
+    userId = createdUser.id;
   });
 
   afterAll(async () => {
     await cleanup();
+    await restoreSettings();
     await db.$disconnect();
   });
 
-  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk health (1), auth (6), dan packages (11)', async () => {
+  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 27 operasi', async () => {
     const res = await rawRequest('GET', '/openapi.json');
     expect(res.status).toBe(200);
     expect(res.contentType).toContain('application/json');
@@ -124,6 +199,14 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
       '/api/v1/admin/packages/{id}/unpublish': ['patch'],
       '/api/v1/admin/packages/{id}/days': ['post'],
       '/api/v1/admin/packages/{id}/days/{dayId}': ['patch', 'delete'],
+      '/api/v1/me/address': ['put'],
+      '/api/v1/orders': ['get', 'post'],
+      '/api/v1/orders/{id}': ['get'],
+      '/api/v1/orders/{id}/days/{dayId}/note': ['put'],
+      '/api/v1/orders/{id}/pay': ['post'],
+      '/api/v1/orders/{id}/invoice': ['get'],
+      '/api/v1/invoices/{id}/download': ['get'],
+      '/api/v1/orders/{id}/days/{dayId}/cancel': ['post'],
     };
 
     const actualPathKeys = Object.keys(doc.paths).sort();
@@ -137,14 +220,36 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(1 + 6 + 11);
+    expect(operationCount).toBe(27);
 
     const adminCheck = doc.paths['/api/v1/admin-check']?.get;
     expect(adminCheck?.description).toContain('pengujian');
     expect(Object.keys(adminCheck?.responses ?? {}).sort()).toEqual(['200', '401', '403']);
+
+    const downloadOp = doc.paths['/api/v1/invoices/{id}/download']?.get;
+    expect(downloadOp?.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'token', in: 'query', required: true }),
+        expect.objectContaining({ name: 'exp', in: 'query', required: true }),
+      ]),
+    );
+    expect(downloadOp?.responses?.['200']?.content?.['application/pdf']?.schema).toEqual({
+      type: 'string',
+      format: 'binary',
+    });
+    expect(Object.keys(downloadOp?.responses ?? {}).sort()).toEqual(['200', '401', '404']);
+
+    const here = dirname(fileURLToPath(import.meta.url));
+    const generatedSchema = readFileSync(
+      resolve(here, '../../web/lib/api-schema.d.ts'),
+      'utf8',
+    );
+    for (const path of Object.keys(expectedPaths)) {
+      expect(generatedSchema).toContain(`"${path}"`);
+    }
   });
 
-  it('respons nyata /login, /admin/packages, dan /packages lolos safeParse skema OpenAPI yang didaftarkan', async () => {
+  it('respons nyata seluruh endpoint OpenAPI-1 & OpenAPI-2 lolos safeParse skema terdaftar', async () => {
     const adminLogin = await rawRequest('POST', '/api/v1/login', {
       headers: {
         'Content-Type': 'application/json',
@@ -171,6 +276,11 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
     if (!parsedUserLogin.success) return;
     userToken = parsedUserLogin.data.accessToken;
 
+    // Paket berlaku minggu depan agar cut-off Senin belum lewat.
+    const nextMonday = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    const weekStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const weekEnd = new Date(nextMonday.getTime() + 7 * 24 * 60 * 60 * 1000);
+
     const createPkg = await rawRequest('POST', '/api/v1/admin/packages', {
       headers: {
         'Content-Type': 'application/json',
@@ -181,16 +291,23 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
         description: 'Paket uji validasi skema',
         price: 120000,
         isPublished: true,
-        weekStart: '2026-12-07T00:00:00Z',
-        weekEnd: '2026-12-13T23:59:59Z',
+        weekStart: weekStart.toISOString(),
+        weekEnd: weekEnd.toISOString(),
         deliveryDays: 6,
         packageDays: [
           {
-            dayOfWeek: 1,
+            dayOfWeek: 6,
             mealSlot: 'LUNCH',
             price: 45000,
-            menuName: 'Menu Senin',
+            menuName: 'Menu Sabtu Siang',
             packageItems: [{ menuItemName: 'Nasi', itemPrice: 10000 }],
+          },
+          {
+            dayOfWeek: 6,
+            mealSlot: 'DINNER',
+            price: 50000,
+            menuName: 'Menu Sabtu Malam',
+            packageItems: [{ menuItemName: 'Sup', itemPrice: 12000 }],
           },
         ],
       }),
@@ -233,24 +350,205 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
     });
     expect(notFoundRes.status).toBe(404);
     expect(ErrorResponseSchema.safeParse(notFoundRes.json).success).toBe(true);
+
+    // PUT /me/address
+    const addrRes = await rawRequest('PUT', '/api/v1/me/address', {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        label: 'Rumah',
+        street: 'Jl. Slamet Riyadi No. 10',
+        city: 'Surakarta',
+        postalCode: '57111',
+      }),
+    });
+    expect(addrRes.status).toBe(200);
+    expect(AddressResponseSchema.safeParse(addrRes.json).success).toBe(true);
+
+    // Pastikan jarak > 0 dari depot agar ongkir > 0 pada POST /orders.
+    await db.address.updateMany({
+      where: { userId, isDefault: true },
+      data: { latitude: -7.55, longitude: 110.85 },
+    });
+
+    // POST /orders dengan dua sesi, quantity > 1, dan ongkir > 0.
+    const createOrder1 = await rawRequest('POST', '/api/v1/orders', {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        weeklyPackageId: createdPackageId,
+        days: [
+          { dayOfWeek: 6, mealSlot: 'LUNCH', quantity: 2 },
+          { dayOfWeek: 6, mealSlot: 'DINNER', quantity: 3 },
+        ],
+      }),
+    });
+    expect(createOrder1.status).toBe(201);
+    const parsedOrder1 = OrderResponseSchema.safeParse(createOrder1.json);
+    expect(parsedOrder1.success).toBe(true);
+    if (!parsedOrder1.success) return;
+    expect(parsedOrder1.data.deliveryFee).toBeGreaterThan(0);
+    expect(parsedOrder1.data.orderDays.length).toBe(2);
+    orderIdForQris = parsedOrder1.data.id;
+    orderDayIdForCancel = parsedOrder1.data.orderDays[0]?.id ?? '';
+    createdOrderIds.push(orderIdForQris);
+
+    // GET /orders/:id tanpa payment
+    const getOrderNoPay = await rawRequest('GET', `/api/v1/orders/${orderIdForQris}`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(getOrderNoPay.status).toBe(200);
+    const parsedNoPay = OrderDetailResponseSchema.safeParse(getOrderNoPay.json);
+    expect(parsedNoPay.success).toBe(true);
+    if (parsedNoPay.success) {
+      expect(parsedNoPay.data.payment).toBeNull();
+    }
+
+    // PUT /orders/:id/days/:dayId/note
+    const noteRes = await rawRequest(
+      'PUT',
+      `/api/v1/orders/${orderIdForQris}/days/${orderDayIdForCancel}/note`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({ note: 'Tidak pedas' }),
+      },
+    );
+    expect(noteRes.status).toBe(200);
+    expect(OrderNoteResponseSchema.safeParse(noteRes.json).success).toBe(true);
+
+    // POST /orders/:id/pay (QRIS)
+    const payQris = await rawRequest('POST', `/api/v1/orders/${orderIdForQris}/pay`, {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ method: 'QRIS' }),
+    });
+    expect(payQris.status).toBe(201);
+    const parsedPayQris = PayResponseSchema.safeParse(payQris.json);
+    expect(parsedPayQris.success).toBe(true);
+
+    // GET /orders/:id dengan payment
+    const getOrderWithPay = await rawRequest('GET', `/api/v1/orders/${orderIdForQris}`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(getOrderWithPay.status).toBe(200);
+    const parsedWithPay = OrderDetailResponseSchema.safeParse(getOrderWithPay.json);
+    expect(parsedWithPay.success).toBe(true);
+    if (parsedWithPay.success) {
+      expect(parsedWithPay.data.payment).not.toBeNull();
+    }
+
+    // Order kedua untuk VA
+    const createOrder2 = await rawRequest('POST', '/api/v1/orders', {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        weeklyPackageId: createdPackageId,
+        days: [{ dayOfWeek: 6, mealSlot: 'LUNCH', quantity: 1 }],
+      }),
+    });
+    expect(createOrder2.status).toBe(201);
+    const parsedOrder2 = OrderResponseSchema.safeParse(createOrder2.json);
+    expect(parsedOrder2.success).toBe(true);
+    if (!parsedOrder2.success) return;
+    orderIdForVa = parsedOrder2.data.id;
+    createdOrderIds.push(orderIdForVa);
+
+    // POST /orders/:id/pay (VA)
+    const payVa = await rawRequest('POST', `/api/v1/orders/${orderIdForVa}/pay`, {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ method: 'VA', bank: 'bca' }),
+    });
+    expect(payVa.status).toBe(201);
+    expect(PayResponseSchema.safeParse(payVa.json).success).toBe(true);
+
+    // GET /orders
+    const listOrders = await rawRequest('GET', '/api/v1/orders', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(listOrders.status).toBe(200);
+    expect(z.array(OrderDetailResponseSchema).safeParse(listOrders.json).success).toBe(true);
+
+    // Tandai order1 PAID + buat invoice untuk uji GET /orders/:id/invoice & POST /cancel
+    await db.order.update({
+      where: { id: orderIdForQris },
+      data: { status: 'PAID' },
+    });
+    await db.payment.update({
+      where: { orderId: orderIdForQris },
+      data: { status: 'PAID', paidAt: new Date() },
+    });
+    await db.invoice.create({
+      data: {
+        orderId: orderIdForQris,
+        invoiceNo: `INV/2026/12/OPENAPI-${Date.now()}`,
+        amount: parsedOrder1.data.totalAmount,
+      },
+    });
+
+    const invRes = await rawRequest('GET', `/api/v1/orders/${orderIdForQris}/invoice`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(invRes.status).toBe(200);
+    expect(InvoiceDetailResponseSchema.safeParse(invRes.json).success).toBe(true);
+
+    const cancelRes = await rawRequest(
+      'POST',
+      `/api/v1/orders/${orderIdForQris}/days/${orderDayIdForCancel}/cancel`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({ reason: 'Uji skema refund' }),
+      },
+    );
+    expect(cancelRes.status).toBe(201);
+    expect(RefundResponseSchema.safeParse(cancelRes.json).success).toBe(true);
   });
 
   it('menolak body kosong, bukan JSON, dan JSON rusak dengan 400 VALIDATION_ERROR di endpoint terkonversi', async () => {
-    const postTargets: Array<{ method: string; path: string; auth?: boolean }> = [
+    const postOrPutRequiredTargets: Array<{ method: string; path: string; token?: string }> = [
       { method: 'POST', path: '/api/v1/register' },
       { method: 'POST', path: '/api/v1/login' },
       { method: 'POST', path: '/api/v1/refresh' },
       { method: 'POST', path: '/api/v1/logout' },
-      { method: 'POST', path: '/api/v1/admin/packages', auth: true },
-      { method: 'POST', path: `/api/v1/admin/packages/${createdPackageId}/days`, auth: true },
+      { method: 'POST', path: '/api/v1/admin/packages', token: adminToken },
+      { method: 'POST', path: `/api/v1/admin/packages/${createdPackageId}/days`, token: adminToken },
+      { method: 'PUT', path: '/api/v1/me/address', token: userToken },
+      { method: 'POST', path: '/api/v1/orders', token: userToken },
+      { method: 'POST', path: `/api/v1/orders/${orderIdForVa}/pay`, token: userToken },
     ];
 
-    const patchTargets: Array<{ method: string; path: string; auth?: boolean }> = [
-      { method: 'PATCH', path: `/api/v1/admin/packages/${createdPackageId}`, auth: true },
+    const partialJsonTargets: Array<{ method: string; path: string; token: string }> = [
+      { method: 'PATCH', path: `/api/v1/admin/packages/${createdPackageId}`, token: adminToken },
       {
         method: 'PATCH',
         path: `/api/v1/admin/packages/${createdPackageId}/days/${createdDayId}`,
-        auth: true,
+        token: adminToken,
+      },
+      {
+        method: 'PUT',
+        path: `/api/v1/orders/${orderIdForQris}/days/${orderDayIdForCancel}/note`,
+        token: userToken,
+      },
+      {
+        method: 'POST',
+        path: `/api/v1/orders/${orderIdForQris}/days/${orderDayIdForCancel}/cancel`,
+        token: userToken,
       },
     ];
 
@@ -264,7 +562,7 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
       { label: 'JSON rusak', headers: { 'Content-Type': 'application/json' }, body: '{rusak' },
     ];
 
-    const postOnlyPayloads: Array<{
+    const fullBadPayloads: Array<{
       label: string;
       headers: Record<string, string>;
       body?: string;
@@ -275,10 +573,10 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
     ];
 
     const cases = [
-      ...postTargets.flatMap((target) =>
-        postOnlyPayloads.map((payload) => ({ target, payload })),
+      ...postOrPutRequiredTargets.flatMap((target) =>
+        fullBadPayloads.map((payload) => ({ target, payload })),
       ),
-      ...patchTargets.flatMap((target) =>
+      ...partialJsonTargets.flatMap((target) =>
         jsonBadPayloads.map((payload) => ({ target, payload })),
       ),
     ];
@@ -288,8 +586,8 @@ describe('OpenAPI-1 (health, auth, packages)', () => {
         ...payload.headers,
         'x-rate-limit-key': `openapi-bad-${Date.now()}-${Math.random()}`,
       };
-      if (target.auth) {
-        headers.Authorization = `Bearer ${adminToken}`;
+      if (target.token) {
+        headers.Authorization = `Bearer ${target.token}`;
       }
       const res = await rawRequest(target.method, target.path, {
         headers,

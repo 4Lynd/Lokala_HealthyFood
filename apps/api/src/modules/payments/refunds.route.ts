@@ -2,16 +2,17 @@
 // POST /orders/:id/days/:dayId/cancel (USER)
 // GET /admin/refunds  +  PATCH /admin/refunds (ADMIN)
 // Source of truth: docs/PRD.md §7 (refund), skill refund-flow.
-import { Hono } from 'hono';
-import { z } from 'zod';
+import { createRoute, z } from '@hono/zod-openapi';
 import {
   CancelDayRequestSchema,
   RefundActionSchema,
+  RefundResponseSchema,
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
+import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 import { requestCancelDay, processRefund, listRefunds } from '../../lib/refund-service';
 
-const app = new Hono<{ Variables: AuthVariables }>();
+const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
 function validateBody<T>(
   schema: z.ZodType<T>,
@@ -31,10 +32,6 @@ async function parseJson(c: { req: { json: () => unknown } }): Promise<unknown> 
     return {};
   }
 }
-
-app.onError((err, c) => {
-  return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
-});
 
 function toRefundResponse(refund: {
   id: string;
@@ -87,77 +84,107 @@ function toRefundListItem(refund: {
   };
 }
 
-// ---- POST /api/v1/orders/:id/days/:dayId/cancel (USER: ajukan pembatalan per hari) ----
-app.post(
-  '/orders/:id/days/:dayId/cancel',
-  requireAuth,
-  requireRole('USER'),
-  async (c) => {
-    const { id: orderId, dayId } = c.req.param();
-    const { id: userId } = c.get('user');
-
-    const validation = validateBody(CancelDayRequestSchema, await parseJson(c));
-    if (!validation.ok) {
-      return c.json({ error: { code: 'VALIDATION_ERROR', message: validation.message } }, 400);
-    }
-
-    try {
-      const refund = await requestCancelDay({
-        orderId,
-        dayId,
-        userId,
-        reason: validation.data.reason ?? null,
-      });
-      return c.json(toRefundResponse(refund), 201);
-    } catch (err: any) {
-      const code = err.message;
-      if (code === 'ORDER_NOT_FOUND' || code === 'ORDER_NOT_OWNED' || code === 'ORDER_DAY_NOT_FOUND') {
-        return c.json(
-          { error: { code: 'NOT_FOUND', message: 'Pesanan atau hari pesanan tidak ditemukan' } },
-          404,
-        );
-      }
-      if (code === 'ORDER_NOT_PAID' || code === 'PAYMENT_NOT_PAID') {
-        return c.json(
-          { error: { code: 'CONFLICT', message: 'Pesanan belum lunas, tidak dapat diajukan pembatalan' } },
-          409,
-        );
-      }
-      if (code === 'CANCELLATION_DEADLINE_PASSED') {
-        return c.json(
-          {
-            error: {
-              code: 'CONFLICT',
-              message: 'Pembatalan ditolak: batas waktu pembatalan untuk sesi ini sudah lewat',
-            },
-          },
-          409,
-        );
-      }
-      if (code === 'ORDER_DAY_NOT_ELIGIBLE') {
-        return c.json(
-          {
-            error: {
-              code: 'CONFLICT',
-              message: 'Hari pesanan tidak dapat dibatalkan (sudah dalam produksi atau selesai)',
-            },
-          },
-          409,
-        );
-      }
-      if (code === 'REFUND_ALREADY_EXISTS') {
-        return c.json(
-          { error: { code: 'CONFLICT', message: 'Pengajuan pembatalan untuk hari ini sudah ada' } },
-          409,
-        );
-      }
-      if (code === 'INVALID_AMOUNT') {
-        return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Nominal refund tidak valid' } }, 400);
-      }
-      return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
-    }
+const cancelDayRoute = createRoute({
+  method: 'post',
+  path: '/orders/{id}/days/{dayId}/cancel',
+  tags: ['Refunds'],
+  summary: 'Ajukan pembatalan dan refund untuk satu hari/sesi pesanan (User)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('USER')] as const,
+  request: {
+    params: z.object({
+      id: z.string().min(1),
+      dayId: z.string().min(1),
+    }),
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: CancelDayRequestSchema,
+        },
+      },
+    },
   },
-);
+  responses: {
+    201: {
+      description: 'Pengajuan pembatalan berhasil dibuat',
+      content: {
+        'application/json': {
+          schema: RefundResponseSchema,
+        },
+      },
+    },
+    400: jsonErrorResponse('Input tidak valid atau nominal refund tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Pesanan atau hari pesanan tidak ditemukan'),
+    409: jsonErrorResponse('Pesanan belum lunas, batas waktu lewat, tidak memenuhi syarat, atau sudah diajukan'),
+    500: jsonErrorResponse('Terjadi kesalahan pada server'),
+  },
+});
+
+// ---- POST /api/v1/orders/:id/days/:dayId/cancel (USER: ajukan pembatalan per hari) ----
+app.openapi(cancelDayRoute, async (c) => {
+  const { id: orderId, dayId } = c.req.valid('param');
+  const { id: userId } = c.get('user');
+  const input = c.req.valid('json');
+
+  try {
+    const refund = await requestCancelDay({
+      orderId,
+      dayId,
+      userId,
+      reason: input.reason ?? null,
+    });
+    return c.json(RefundResponseSchema.parse(toRefundResponse(refund)), 201);
+  } catch (err) {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'ORDER_NOT_FOUND' || code === 'ORDER_NOT_OWNED' || code === 'ORDER_DAY_NOT_FOUND') {
+      return c.json(
+        { error: { code: 'NOT_FOUND', message: 'Pesanan atau hari pesanan tidak ditemukan' } },
+        404,
+      );
+    }
+    if (code === 'ORDER_NOT_PAID' || code === 'PAYMENT_NOT_PAID') {
+      return c.json(
+        { error: { code: 'CONFLICT', message: 'Pesanan belum lunas, tidak dapat diajukan pembatalan' } },
+        409,
+      );
+    }
+    if (code === 'CANCELLATION_DEADLINE_PASSED') {
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'Pembatalan ditolak: batas waktu pembatalan untuk sesi ini sudah lewat',
+          },
+        },
+        409,
+      );
+    }
+    if (code === 'ORDER_DAY_NOT_ELIGIBLE') {
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'Hari pesanan tidak dapat dibatalkan (sudah dalam produksi atau selesai)',
+          },
+        },
+        409,
+      );
+    }
+    if (code === 'REFUND_ALREADY_EXISTS') {
+      return c.json(
+        { error: { code: 'CONFLICT', message: 'Pengajuan pembatalan untuk hari ini sudah ada' } },
+        409,
+      );
+    }
+    if (code === 'INVALID_AMOUNT') {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Nominal refund tidak valid' } }, 400);
+    }
+    return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
+  }
+});
 
 // ---- GET /api/v1/admin/refunds (ADMIN: daftar semua refund) ----
 app.get(
