@@ -1,4 +1,5 @@
-import { Hono } from 'hono';
+import { createRoute, z } from '@hono/zod-openapi';
+import { createOpenAPIApp } from './lib/openapi';
 import authRoute from './modules/auth/auth.route';
 import packagesRoute from './modules/packages/packages.route';
 import settingsRoute from './modules/settings/settings.route';
@@ -12,10 +13,33 @@ import chefRoute from './modules/chef/chef.route';
 import assignmentsRoute from './modules/assignments/assignments.route';
 import courierTripsRoute from './modules/courier/trips/trips.route';
 
-const app = new Hono();
+const app = createOpenAPIApp();
+
+app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {
+  type: 'http',
+  scheme: 'bearer',
+  bearerFormat: 'JWT',
+});
+
+const healthRoute = createRoute({
+  method: 'get',
+  path: '/health',
+  tags: ['Health'],
+  summary: 'Health check',
+  responses: {
+    200: {
+      description: 'API sehat',
+      content: {
+        'application/json': {
+          schema: z.object({ ok: z.boolean() }),
+        },
+      },
+    },
+  },
+});
 
 // Public health check endpoint
-app.get('/health', (c) => {
+app.openapi(healthRoute, (c) => {
   return c.json({ ok: true }, 200);
 });
 
@@ -33,6 +57,15 @@ app.route('/api/v1', refundsRoute);
 app.route('/api/v1', chefRoute);
 app.route('/api/v1', assignmentsRoute);
 app.route('/api/v1', courierTripsRoute);
+
+// Catatan keamanan: endpoint ini publik di dev/test; batasi atau matikan di produksi.
+app.doc('/openapi.json', {
+  openapi: '3.0.0',
+  info: {
+    title: 'Lokala API',
+    version: '1.0.0',
+  },
+});
 
 export default app;
 export { app };
