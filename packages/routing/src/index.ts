@@ -236,3 +236,8 @@ export function orderStops(input: OrderStopsInput): OrderStopsResult {
 
   return { ordered, totalDistanceKm: totalDistance };
 }
+
+// Route option strategies (PRD section 8, options A-D) and polyline helpers.
+export * from './polyline';
+export * from './route-strategies';
+export * from './route-options';

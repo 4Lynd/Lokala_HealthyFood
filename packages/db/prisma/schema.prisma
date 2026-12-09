@@ -223,7 +223,7 @@ model OrderDay {
 
   order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   refund    Refund?
-  tripStops TripStop[]
+  tripStop  TripStop?
   courierAssignment CourierAssignment?
 
   @@index([orderId], map: "order_day_order_id_idx")
@@ -391,7 +391,9 @@ model CourierAssignment {
 model Trip {
   id                   String     @id @default(cuid())
   courierId            String    
-  courierAssignmentId  String?   
+  courierAssignmentId  String?   // tidak dipakai lagi; kepemilikan lewat courierId (satu trip = banyak penugasan per sesi)
+  date                 DateTime   @db.Date // tanggal pengantaran (WIB)
+  mealSlot             MealSlot   // sesi trip ini (LUNCH/DINNER)
   status               TripStatus @default(SCHEDULED)
   startedAt            DateTime?
   completedAt          DateTime?
@@ -409,6 +411,8 @@ model Trip {
   @@index([courierId], map: "trip_courier_id_idx")
   @@index([courierAssignmentId], map: "trip_courier_assignment_id_idx")
   @@index([status], map: "trip_status_idx")
+  @@unique([courierId, date, mealSlot], map: "trip_courier_date_slot_key")
+  @@index([courierId, date], map: "trip_courier_date_idx")
   @@map("trips")
 }
 
@@ -419,6 +423,9 @@ model TripStop {
   stopOrder   Int         // urutan stop dalam trip
   status      StopStatus  @default(PENDING)
   failedReason String?    // wajib jika status FAILED
+  quantity    Int         // salinan OrderDay.quantity (jumlah box) saat trip dibuat
+  proofPhotoPath String?  // path foto bukti di storage privat (wajib untuk DELIVERED)
+  deliveredAt DateTime?
   latitude    Float?
   longitude   Float?
   createdAt   DateTime    @default(now())
@@ -428,7 +435,7 @@ model TripStop {
   orderDay OrderDay @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
 
   @@index([tripId], map: "trip_stop_trip_id_idx")
-  @@index([orderDayId], map: "trip_stop_order_day_id_idx")
+  @@unique([orderDayId], map: "trip_stop_order_day_id_key")
   @@index([stopOrder], map: "trip_stop_stop_order_idx")
   @@index([status], map: "trip_stop_status_idx")
   @@map("trip_stops")
