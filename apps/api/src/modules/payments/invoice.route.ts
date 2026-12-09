@@ -1,14 +1,18 @@
 // GET /orders/:id/invoice + GET /invoices/:id/download (M5).
 // Source of truth: docs/PRD.md §6 P-11 (PDF di server, unduh lewat signed URL, cek kepemilikan).
 import { createRoute, z } from '@hono/zod-openapi';
-import { InvoiceResponseSchema } from '@lokala/shared';
 import { requireAuth, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
-import { validateSignedUrl, getInvoicePdfBuffer } from './invoice';
+import { makeSignedUrl, validateSignedUrl, getInvoicePdfBuffer } from './invoice';
 
-export const InvoiceDetailResponseSchema = InvoiceResponseSchema.extend({
+export const InvoiceDetailResponseSchema = z.object({
+  id: z.string(),
   orderId: z.string(),
+  invoiceNo: z.string(),
+  amount: z.number().int(),
+  signedUrl: z.string(),
+  issuedAt: z.string().datetime(),
 });
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
@@ -59,14 +63,14 @@ app.openapi(getOrderInvoiceRoute, async (c) => {
       404,
     );
   }
+  const { url: freshSignedUrl } = makeSignedUrl(order.invoice.id);
   return c.json(
     InvoiceDetailResponseSchema.parse({
       id: order.invoice.id,
       orderId: order.invoice.orderId,
       invoiceNo: order.invoice.invoiceNo,
       amount: order.invoice.amount,
-      pdfPath: order.invoice.pdfPath,
-      signedUrl: order.invoice.signedUrl,
+      signedUrl: freshSignedUrl,
       issuedAt: order.invoice.issuedAt.toISOString(),
     }),
     200,

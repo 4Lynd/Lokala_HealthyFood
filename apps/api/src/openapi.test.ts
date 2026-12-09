@@ -171,7 +171,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     await db.$disconnect();
   });
 
-  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 27 operasi', async () => {
+  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 28 operasi', async () => {
     const res = await rawRequest('GET', '/openapi.json');
     expect(res.status).toBe(200);
     expect(res.contentType).toContain('application/json');
@@ -199,7 +199,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/admin/packages/{id}/unpublish': ['patch'],
       '/api/v1/admin/packages/{id}/days': ['post'],
       '/api/v1/admin/packages/{id}/days/{dayId}': ['patch', 'delete'],
-      '/api/v1/me/address': ['put'],
+      '/api/v1/me/address': ['get', 'put'],
       '/api/v1/orders': ['get', 'post'],
       '/api/v1/orders/{id}': ['get'],
       '/api/v1/orders/{id}/days/{dayId}/note': ['put'],
@@ -220,7 +220,16 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(27);
+    expect(operationCount).toBe(28);
+
+    const invoiceSchema =
+      doc.paths['/api/v1/orders/{id}/invoice']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ]?.schema;
+    const invoiceProps = (invoiceSchema as { properties?: Record<string, unknown> } | undefined)
+      ?.properties;
+    expect(invoiceProps).toBeTruthy();
+    expect('pdfPath' in (invoiceProps ?? {})).toBe(false);
 
     const adminCheck = doc.paths['/api/v1/admin-check']?.get;
     expect(adminCheck?.description).toContain('pengujian');
@@ -367,6 +376,12 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     expect(addrRes.status).toBe(200);
     expect(AddressResponseSchema.safeParse(addrRes.json).success).toBe(true);
 
+    const getAddrRes = await rawRequest('GET', '/api/v1/me/address', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(getAddrRes.status).toBe(200);
+    expect(AddressResponseSchema.safeParse(getAddrRes.json).success).toBe(true);
+
     // Pastikan jarak > 0 dari depot agar ongkir > 0 pada POST /orders.
     await db.address.updateMany({
       where: { userId, isDefault: true },
@@ -503,6 +518,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       headers: { Authorization: `Bearer ${userToken}` },
     });
     expect(invRes.status).toBe(200);
+    expect('pdfPath' in (invRes.json as Record<string, unknown>)).toBe(false);
     expect(InvoiceDetailResponseSchema.safeParse(invRes.json).success).toBe(true);
 
     const cancelRes = await rawRequest(

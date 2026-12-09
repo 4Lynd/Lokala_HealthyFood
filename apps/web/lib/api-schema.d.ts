@@ -1621,7 +1621,80 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Ambil alamat default user saat ini */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alamat default user */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            label: string;
+                            street: string;
+                            city: string;
+                            postalCode: string;
+                            latitude: number;
+                            longitude: number;
+                            isDefault: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Alamat belum diatur */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         /** Simpan atau perbarui alamat default user */
         put: {
             parameters: {
@@ -2350,13 +2423,12 @@ export interface paths {
                     content: {
                         "application/json": {
                             id: string;
+                            orderId: string;
                             invoiceNo: string;
                             amount: number;
-                            pdfPath: string | null;
-                            signedUrl: string | null;
+                            signedUrl: string;
                             /** Format: date-time */
                             issuedAt: string;
-                            orderId: string;
                         };
                     };
                 };

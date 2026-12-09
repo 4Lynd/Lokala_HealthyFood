@@ -7,6 +7,48 @@ import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/o
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
+const getAddressRoute = createRoute({
+  method: 'get',
+  path: '/me/address',
+  tags: ['Address'],
+  summary: 'Ambil alamat default user saat ini',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('USER')] as const,
+  responses: {
+    200: {
+      description: 'Alamat default user',
+      content: {
+        'application/json': {
+          schema: AddressResponseSchema,
+        },
+      },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Alamat belum diatur'),
+  },
+});
+
+// ---- GET /api/v1/me/address (USER: baca alamat default milik sendiri) ----
+app.openapi(getAddressRoute, async (c) => {
+  const { id: userId } = c.get('user');
+  const address = await db.address.findFirst({ where: { userId, isDefault: true } });
+  if (!address) {
+    return c.json(
+      { error: { code: 'NOT_FOUND', message: 'Alamat belum diatur' } },
+      404,
+    );
+  }
+  return c.json(
+    AddressResponseSchema.parse({
+      ...address,
+      createdAt: address.createdAt.toISOString(),
+      updatedAt: address.updatedAt.toISOString(),
+    }),
+    200,
+  );
+});
+
 const upsertAddressRoute = createRoute({
   method: 'put',
   path: '/me/address',

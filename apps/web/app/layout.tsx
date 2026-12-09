@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import './globals.css';
+import { AppProviders } from './providers';
 
 export const metadata: Metadata = {
-  title: 'Lokala',
-  description: 'Market Food - Healthy Food Subscription',
+  title: 'Lokala — Market Food',
+  description: 'Langganan makanan sehat mingguan Surakarta',
 };
 
 export default function RootLayout({
@@ -13,7 +15,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body>
+        <AppProviders>{children}</AppProviders>
+      </body>
     </html>
   );
 }
