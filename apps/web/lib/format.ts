@@ -84,6 +84,74 @@ export function formatJakartaDateTime(isoString: string): string {
   }).format(date);
 }
 
+export type CheckoutErrorKind =
+  | 'missing_address'
+  | 'out_of_range'
+  | 'cutoff_passed'
+  | 'zero_price'
+  | 'other';
+
+export interface ClassifiedCheckoutError {
+  kind: CheckoutErrorKind;
+  title: string;
+  message: string;
+  needsAddressAction: boolean;
+}
+
+export function classifyCheckoutError(input: {
+  status: number;
+  code: string;
+  message: string;
+}): ClassifiedCheckoutError {
+  const lower = input.message.toLowerCase();
+
+  if (input.status === 409 && lower.includes('alamat wajib diisi')) {
+    return {
+      kind: 'missing_address',
+      title: 'Alamat Pengantaran Belum Diisi',
+      message: input.message,
+      needsAddressAction: true,
+    };
+  }
+
+  if (
+    input.status === 409 &&
+    (lower.includes('luar jangkauan') || lower.includes('koordinat'))
+  ) {
+    return {
+      kind: 'out_of_range',
+      title: 'Alamat di Luar Jangkauan Pengantaran',
+      message: input.message,
+      needsAddressAction: true,
+    };
+  }
+
+  if (input.status === 409 && lower.includes('batas pemesanan')) {
+    return {
+      kind: 'cutoff_passed',
+      title: 'Batas Waktu Pemesanan (Cut-off) Terlewat',
+      message: input.message,
+      needsAddressAction: false,
+    };
+  }
+
+  if (input.status === 400 && lower.includes('harga sesi') && lower.includes('belum ditetapkan')) {
+    return {
+      kind: 'zero_price',
+      title: 'Harga Sesi Belum Ditetapkan',
+      message: input.message,
+      needsAddressAction: false,
+    };
+  }
+
+  return {
+    kind: 'other',
+    title: `Pesanan Tidak Dapat Diproses (${input.code})`,
+    message: input.message,
+    needsAddressAction: false,
+  };
+}
+
 export function extractApiError(
   err: unknown,
   fallbackMessage: string,

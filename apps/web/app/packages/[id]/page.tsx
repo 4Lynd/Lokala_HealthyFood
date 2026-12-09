@@ -15,6 +15,7 @@ import {
 } from '@lokala/shared';
 import { apiClient } from '@/lib/api-client';
 import {
+  classifyCheckoutError,
   extractApiError,
   formatDayOfWeek,
   formatJakartaDate,
@@ -256,10 +257,7 @@ export default function PackageDetailCheckoutPage() {
     );
   }
 
-  const needsAddressAction =
-    checkoutError?.status === 409 &&
-    (checkoutError.message.toLowerCase().includes('alamat') ||
-      checkoutError.message.toLowerCase().includes('jangkauan'));
+  const classifiedError = checkoutError ? classifyCheckoutError(checkoutError) : null;
 
   return (
     <div className="space-y-6">
@@ -275,16 +273,14 @@ export default function PackageDetailCheckoutPage() {
         </div>
       </div>
 
-      {checkoutError && (
+      {classifiedError && (
         <div
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
         >
-          <p className="font-semibold">
-            Pesanan tidak dapat diproses ({checkoutError.code})
-          </p>
-          <p className="mt-1">{checkoutError.message}</p>
-          {needsAddressAction && (
+          <p className="font-semibold">{classifiedError.title}</p>
+          <p className="mt-1">{classifiedError.message}</p>
+          {classifiedError.needsAddressAction && (
             <Link
               href="/address"
               className="mt-3 inline-block rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-800"
