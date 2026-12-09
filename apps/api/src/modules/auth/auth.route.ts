@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -11,6 +12,9 @@ import { hashPassword, verifyPassword, signAccessToken, signRefreshToken, verify
 import { db } from '../../lib/db';
 import { rateLimit, loginKeyGenerator } from '../../lib/rate-limit';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
+
+export const MAX_ACTIVE_SESSIONS_PER_USER = 10;
+export const REUSE_GRACE_WINDOW_MS = 10_000;
 
 const app = new Hono<{ Variables: AuthVariables }>();
 
@@ -71,12 +75,11 @@ app.post('/register', async (c) => {
     email: user.email,
     role: user.role,
   });
-  const { token: refreshToken, expiresIn: refreshExpiresIn } = await signRefreshToken({
+  const { token: refreshToken } = await issueRefreshToken({
     id: user.id,
     email: user.email,
     role: user.role,
   });
-  await storeRefreshToken(user.id, refreshToken, refreshExpiresIn);
 
   return c.json(
     {
@@ -117,19 +120,17 @@ app.post(
       );
     }
 
-    await revokeActiveRefreshTokens(user.id);
-
     const { token: accessToken, expiresIn } = await signAccessToken({
       id: user.id,
       email: user.email,
       role: user.role,
     });
-    const { token: refreshToken, expiresIn: refreshExpiresIn } = await signRefreshToken({
+    const { token: refreshToken, jti } = await issueRefreshToken({
       id: user.id,
       email: user.email,
       role: user.role,
     });
-    await storeRefreshToken(user.id, refreshToken, refreshExpiresIn);
+    await enforceMaxActiveSessions(user.id, jti);
 
     return c.json({
       user: UserResponseSchema.parse({ ...user, createdAt: user.createdAt.toISOString() }),
@@ -164,10 +165,16 @@ app.post('/refresh', async (c) => {
     );
   }
 
-  const stored = await db.refreshToken.findFirst({
-    where: { userId: payload.sub, revokedAt: null },
+  const stored = await db.refreshToken.findUnique({
+    where: { id: payload.jti },
   });
-  if (!stored || !(await verifyPassword(stored.tokenHash, refreshToken))) {
+  const nowMs = Date.now();
+  if (
+    !stored ||
+    stored.userId !== payload.sub ||
+    stored.expiresAt.getTime() <= nowMs ||
+    !(await verifyPassword(stored.tokenHash, refreshToken))
+  ) {
     return c.json(
       {
         error: {
@@ -179,10 +186,37 @@ app.post('/refresh', async (c) => {
     );
   }
 
-  await db.refreshToken.update({
-    where: { id: stored.id },
+  if (stored.revokedAt !== null) {
+    const elapsedMs = nowMs - stored.revokedAt.getTime();
+    if (elapsedMs >= REUSE_GRACE_WINDOW_MS) {
+      await revokeActiveRefreshTokens(payload.sub);
+    }
+    return c.json(
+      {
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Refresh token tidak valid atau dicabut',
+        },
+      },
+      401,
+    );
+  }
+
+  const revoked = await db.refreshToken.updateMany({
+    where: { id: stored.id, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  if (revoked.count === 0) {
+    return c.json(
+      {
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Refresh token tidak valid atau dicabut',
+        },
+      },
+      401,
+    );
+  }
 
   const user = await db.user.findUnique({ where: { id: payload.sub } });
   if (!user || !user.isActive) {
@@ -202,13 +236,11 @@ app.post('/refresh', async (c) => {
     email: user.email,
     role: user.role,
   });
-  const { token: newRefreshToken, expiresIn: refreshExpiresIn } =
-    await signRefreshToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-    });
-  await storeRefreshToken(user.id, newRefreshToken, refreshExpiresIn);
+  const { token: newRefreshToken } = await issueRefreshToken({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+  });
 
   return c.json({
     accessToken,
@@ -230,12 +262,18 @@ app.post('/logout', async (c) => {
 
   const payload = await verifyRefreshToken(input.refreshToken);
   if (payload) {
-    const stored = await db.refreshToken.findFirst({
-      where: { userId: payload.sub, revokedAt: null },
+    const stored = await db.refreshToken.findUnique({
+      where: { id: payload.jti },
     });
-    if (stored && (await verifyPassword(stored.tokenHash, input.refreshToken))) {
-      await db.refreshToken.update({
-        where: { id: stored.id },
+    if (
+      stored &&
+      stored.userId === payload.sub &&
+      stored.expiresAt.getTime() > Date.now() &&
+      stored.revokedAt === null &&
+      (await verifyPassword(stored.tokenHash, input.refreshToken))
+    ) {
+      await db.refreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
     }
@@ -282,16 +320,48 @@ app.get(
   },
 );
 
-async function storeRefreshToken(
-  userId: string,
-  rawToken: string,
-  expiresInSeconds: number,
-): Promise<void> {
-  const tokenHash = await hashPassword(rawToken);
-  const expiresAt = new Date(Date.now() + expiresInSeconds * 1000);
-  await db.refreshToken.create({
-    data: { userId, tokenHash, expiresAt },
+async function issueRefreshToken(user: {
+  id: string;
+  email: string;
+  role: string;
+}): Promise<{ token: string; jti: string; expiresIn: number }> {
+  const jti = randomUUID();
+  const { token, expiresIn } = await signRefreshToken({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    jti,
   });
+  const tokenHash = await hashPassword(token);
+  const expiresAt = new Date(Date.now() + expiresIn * 1000);
+  await db.refreshToken.create({
+    data: { id: jti, userId: user.id, tokenHash, expiresAt },
+  });
+  return { token, jti, expiresIn };
+}
+
+async function enforceMaxActiveSessions(
+  userId: string,
+  keepTokenId: string,
+): Promise<void> {
+  const now = new Date();
+  const overflow = await db.refreshToken.findMany({
+    where: {
+      userId,
+      revokedAt: null,
+      expiresAt: { gt: now },
+      id: { not: keepTokenId },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: MAX_ACTIVE_SESSIONS_PER_USER - 1,
+    select: { id: true },
+  });
+  if (overflow.length > 0) {
+    await db.refreshToken.updateMany({
+      where: { id: { in: overflow.map((t) => t.id) }, revokedAt: null },
+      data: { revokedAt: now },
+    });
+  }
 }
 
 async function revokeActiveRefreshTokens(userId: string): Promise<void> {

@@ -349,5 +349,197 @@ describe('Auth (M2)', () => {
       expect(res.status).toBe(401);
     });
   });
+
+  describe('Multi-sesi, jti, dan anti-race /refresh', () => {
+    async function createIsolatedUser(prefix: string): Promise<{ id: string; email: string }> {
+      const email = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+      registeredEmails.push(email);
+      const passwordHash = await hashPassword(TEST_PASSWORD);
+      const created = await db.user.create({
+        data: { email, passwordHash, role: 'USER' },
+        select: { id: true, email: true },
+      });
+      return created;
+    }
+
+    it('login di perangkat kedua tidak mencabut sesi pertama; logout hanya mencabut sesi sendiri', async () => {
+      const user = await createIsolatedUser('multi-device');
+
+      const webLogin = await login(user.email, TEST_PASSWORD);
+      expect(webLogin.status).toBe(200);
+      const webToken = (webLogin.body as { refreshToken: string }).refreshToken;
+
+      const mobileLogin = await login(user.email, TEST_PASSWORD);
+      expect(mobileLogin.status).toBe(200);
+      const mobileToken = (mobileLogin.body as { refreshToken: string }).refreshToken;
+
+      // Refresh di web tidak mematikan sesi mobile.
+      const webRefresh = await postAuth('/api/v1/refresh', { refreshToken: webToken });
+      expect(webRefresh.status).toBe(200);
+      const webToken2 = (webRefresh.body as { refreshToken: string }).refreshToken;
+
+      const mobileRefresh = await postAuth('/api/v1/refresh', { refreshToken: mobileToken });
+      expect(mobileRefresh.status).toBe(200);
+      const mobileToken2 = (mobileRefresh.body as { refreshToken: string }).refreshToken;
+
+      // Logout di web hanya mencabut sesi web; mobile tetap bisa refresh.
+      const webLogout = await postAuth('/api/v1/logout', { refreshToken: webToken2 });
+      expect(webLogout.status).toBe(200);
+
+      const webAfterLogout = await postAuth('/api/v1/refresh', { refreshToken: webToken2 });
+      expect(webAfterLogout.status).toBe(401);
+
+      const mobileStillValid = await postAuth('/api/v1/refresh', { refreshToken: mobileToken2 });
+      expect(mobileStillValid.status).toBe(200);
+    });
+
+    it('membatasi maksimal 10 sesi aktif per user dan mencabut sesi tertua saat login ke-11', async () => {
+      const user = await createIsolatedUser('max-sessions');
+      const tokens: string[] = [];
+
+      for (let i = 0; i < 11; i++) {
+        const res = await login(user.email, TEST_PASSWORD);
+        expect(res.status).toBe(200);
+        tokens.push((res.body as { refreshToken: string }).refreshToken);
+      }
+
+      const activeCount = await db.refreshToken.count({
+        where: { userId: user.id, revokedAt: null },
+      });
+      expect(activeCount).toBe(10);
+
+      // Sesi ke-1 (tertua) sudah dicabut.
+      const firstToken = tokens[0];
+      const secondToken = tokens[1];
+      const lastToken = tokens[10];
+      expect(firstToken).toBeTruthy();
+      expect(secondToken).toBeTruthy();
+      expect(lastToken).toBeTruthy();
+
+      const oldestRes = await postAuth('/api/v1/refresh', { refreshToken: firstToken });
+      expect(oldestRes.status).toBe(401);
+
+      // Sesi ke-2 dan ke-11 masih aktif.
+      const secondRes = await postAuth('/api/v1/refresh', { refreshToken: secondToken });
+      expect(secondRes.status).toBe(200);
+
+      const latestRes = await postAuth('/api/v1/refresh', { refreshToken: lastToken });
+      expect(latestRes.status).toBe(200);
+    });
+
+    it('pemakaian ulang token dalam jendela 10 detik ditolak 401 tanpa mencabut sesi lain', async () => {
+      const user = await createIsolatedUser('reuse-grace');
+
+      const loginA = await login(user.email, TEST_PASSWORD);
+      const tokenA = (loginA.body as { refreshToken: string }).refreshToken;
+      const loginB = await login(user.email, TEST_PASSWORD);
+      const tokenB = (loginB.body as { refreshToken: string }).refreshToken;
+
+      const rotated = await postAuth('/api/v1/refresh', { refreshToken: tokenA });
+      expect(rotated.status).toBe(200);
+      const tokenA2 = (rotated.body as { refreshToken: string }).refreshToken;
+
+      // Pakai ulang tokenA segera (< 10 detik) -> 401, tetapi A2 dan B tetap aktif.
+      const reuse = await postAuth('/api/v1/refresh', { refreshToken: tokenA });
+      expect(reuse.status).toBe(401);
+
+      const checkA2 = await postAuth('/api/v1/refresh', { refreshToken: tokenA2 });
+      expect(checkA2.status).toBe(200);
+
+      const checkB = await postAuth('/api/v1/refresh', { refreshToken: tokenB });
+      expect(checkB.status).toBe(200);
+    });
+
+    it('pemakaian ulang token di luar jendela 10 detik mencabut seluruh sesi aktif user', async () => {
+      const user = await createIsolatedUser('reuse-revoke-all');
+
+      const loginA = await login(user.email, TEST_PASSWORD);
+      const tokenA = (loginA.body as { refreshToken: string }).refreshToken;
+      const loginB = await login(user.email, TEST_PASSWORD);
+      const tokenB = (loginB.body as { refreshToken: string }).refreshToken;
+
+      const { verifyRefreshToken } = await import('../../lib/auth');
+      const payloadA = await verifyRefreshToken(tokenA);
+      expect(payloadA).toBeTruthy();
+      const jtiA = payloadA ? payloadA.jti : '';
+
+      const rotated = await postAuth('/api/v1/refresh', { refreshToken: tokenA });
+      expect(rotated.status).toBe(200);
+      const tokenA2 = (rotated.body as { refreshToken: string }).refreshToken;
+
+      // Mundurkan revokedAt tokenA menjadi 11 detik lalu (di luar jendela toleransi 10 detik).
+      await db.refreshToken.update({
+        where: { id: jtiA },
+        data: { revokedAt: new Date(Date.now() - 11_000) },
+      });
+
+      const reuse = await postAuth('/api/v1/refresh', { refreshToken: tokenA });
+      expect(reuse.status).toBe(401);
+
+      // Semua sesi aktif user (A2 maupun B) harus ikut dicabut.
+      const activeLeft = await db.refreshToken.count({
+        where: { userId: user.id, revokedAt: null },
+      });
+      expect(activeLeft).toBe(0);
+
+      const checkA2 = await postAuth('/api/v1/refresh', { refreshToken: tokenA2 });
+      expect(checkA2.status).toBe(401);
+
+      const checkB = await postAuth('/api/v1/refresh', { refreshToken: tokenB });
+      expect(checkB.status).toBe(401);
+    });
+
+    it('menolak refresh token jika jti milik user lain atau expiresAt di DB sudah lewat', async () => {
+      const userA = await createIsolatedUser('jti-owner-a');
+      const userB = await createIsolatedUser('jti-owner-b');
+
+      const loginA = await login(userA.email, TEST_PASSWORD);
+      const tokenA = (loginA.body as { refreshToken: string }).refreshToken;
+      const { verifyRefreshToken, signRefreshToken } = await import('../../lib/auth');
+      const payloadA = await verifyRefreshToken(tokenA);
+      expect(payloadA).toBeTruthy();
+      const jtiA = payloadA ? payloadA.jti : '';
+
+      // Token bertanda tangan valid untuk userB tetapi memakai jti milik userA.
+      const forged = await signRefreshToken({
+        id: userB.id,
+        email: userB.email,
+        role: 'USER',
+        jti: jtiA,
+      });
+      const forgedRes = await postAuth('/api/v1/refresh', { refreshToken: forged.token });
+      expect(forgedRes.status).toBe(401);
+
+      // Token asli userA tetap utuh sampai kita kadaluwarsakan expiresAt-nya di DB.
+      await db.refreshToken.update({
+        where: { id: jtiA },
+        data: { expiresAt: new Date(Date.now() - 1_000) },
+      });
+      const expiredRes = await postAuth('/api/v1/refresh', { refreshToken: tokenA });
+      expect(expiredRes.status).toBe(401);
+    });
+
+    it('dua permintaan /refresh bersamaan hanya meloloskan tepat satu dan token barunya valid', async () => {
+      const user = await createIsolatedUser('refresh-race');
+      const resLogin = await login(user.email, TEST_PASSWORD);
+      expect(resLogin.status).toBe(200);
+      const token = (resLogin.body as { refreshToken: string }).refreshToken;
+
+      const [r1, r2] = await Promise.all([
+        postAuth('/api/v1/refresh', { refreshToken: token }),
+        postAuth('/api/v1/refresh', { refreshToken: token }),
+      ]);
+
+      const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+      expect(statuses).toEqual([200, 401]);
+
+      const winner = r1.status === 200 ? r1 : r2;
+      const nextToken = (winner.body as { refreshToken: string }).refreshToken;
+      expect(nextToken).toBeTruthy();
+
+      const followUp = await postAuth('/api/v1/refresh', { refreshToken: nextToken });
+      expect(followUp.status).toBe(200);
+    });
+  });
 });
 

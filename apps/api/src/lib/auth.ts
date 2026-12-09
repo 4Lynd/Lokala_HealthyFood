@@ -1,5 +1,5 @@
 import argon2 from 'argon2';
-import { type JWTPayload, SignJWT, jwtVerify } from 'jose';
+import { SignJWT, jwtVerify } from 'jose';
 
 const ACCESS_SECRET = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET ?? '');
 const REFRESH_SECRET = new TextEncoder().encode(process.env.JWT_REFRESH_SECRET ?? '');
@@ -14,6 +14,11 @@ export interface JwtPayload {
   email: string;
   role: string;
   type: 'access' | 'refresh';
+}
+
+export interface RefreshJwtPayload extends JwtPayload {
+  type: 'refresh';
+  jti: string;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -35,12 +40,12 @@ export async function signAccessToken(user: {
 }): Promise<{ token: string; expiresIn: number }> {
   const now = Math.floor(Date.now() / 1000);
   const token = await new SignJWT({
-    sub: user.id,
     email: user.email,
     role: user.role,
     type: 'access',
-  } as unknown as JWTPayload)
+  })
     .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(user.id)
     .setIssuedAt(now)
     .setExpirationTime(now + ACCESS_TTL_SECONDS)
     .sign(ACCESS_SECRET);
@@ -51,15 +56,17 @@ export async function signRefreshToken(user: {
   id: string;
   email: string;
   role: string;
+  jti: string;
 }): Promise<{ token: string; expiresIn: number }> {
   const now = Math.floor(Date.now() / 1000);
   const token = await new SignJWT({
-    sub: user.id,
     email: user.email,
     role: user.role,
     type: 'refresh',
-  } as unknown as JWTPayload)
+  })
     .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(user.id)
+    .setJti(user.jti)
     .setIssuedAt(now)
     .setExpirationTime(now + REFRESH_TTL_SECONDS)
     .sign(REFRESH_SECRET);
@@ -70,8 +77,30 @@ export async function verifyAccessToken(token: string): Promise<JwtPayload | nul
   return verifyJwt(token, ACCESS_SECRET, 'access');
 }
 
-export async function verifyRefreshToken(token: string): Promise<JwtPayload | null> {
-  return verifyJwt(token, REFRESH_SECRET, 'refresh');
+export async function verifyRefreshToken(token: string): Promise<RefreshJwtPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, REFRESH_SECRET, { clockTolerance: 0 });
+    if (
+      payload.type !== 'refresh' ||
+      typeof payload.sub !== 'string' ||
+      payload.sub.length === 0 ||
+      typeof payload.email !== 'string' ||
+      typeof payload.role !== 'string' ||
+      typeof payload.jti !== 'string' ||
+      payload.jti.length === 0
+    ) {
+      return null;
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      type: 'refresh',
+      jti: payload.jti,
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function verifyJwt(
@@ -81,8 +110,21 @@ async function verifyJwt(
 ): Promise<JwtPayload | null> {
   try {
     const { payload } = await jwtVerify(token, secret, { clockTolerance: 0 });
-    if (payload.type !== type) return null;
-    return payload as unknown as JwtPayload;
+    if (
+      payload.type !== type ||
+      typeof payload.sub !== 'string' ||
+      payload.sub.length === 0 ||
+      typeof payload.email !== 'string' ||
+      typeof payload.role !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      type,
+    };
   } catch {
     return null;
   }
