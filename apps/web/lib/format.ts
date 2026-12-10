@@ -31,6 +31,43 @@ const ORDER_DAY_STATUS_LABELS: Record<string, string> = {
   FAILED: 'Gagal Antar',
 };
 
+const REFUND_STATUS_LABELS: Record<string, string> = {
+  REQUESTED: 'Menunggu Persetujuan',
+  APPROVED: 'Disetujui (Siap Transfer)',
+  REJECTED: 'Ditolak',
+  PROCESSING: 'Sedang Diproses',
+  REFUNDED: 'Dana Dikembalikan',
+  FAILED: 'Gagal Refund',
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: 'Admin Operasional',
+  CHEF: 'Chef Dapur',
+  COURIER: 'Kurir Pengantaran',
+  USER: 'Pelanggan',
+};
+
+export function formatRefundStatus(status: string): string {
+  return REFUND_STATUS_LABELS[status] ?? status;
+}
+
+export function formatUserRole(role: string): string {
+  return ROLE_LABELS[role] ?? role;
+}
+
+export function todayJakartaDateString(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
 export function formatRupiah(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',

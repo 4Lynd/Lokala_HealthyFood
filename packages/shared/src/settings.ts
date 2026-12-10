@@ -132,10 +132,106 @@ export const ORDER_CUTOFF_HOURS_DEFAULT = 12;
 export const CANCELLATION_WINDOW_HOURS_KEY = 'cancellation_window_hours';
 export const CANCELLATION_WINDOW_HOURS_DEFAULT = 12;
 
+// ---- Pengaturan lokasi dapur (depot), kapasitas kurir, dan sektor zona ----
+export const DepotSettingSchema = z.object({
+  name: z
+    .string({ invalid_type_error: 'Nama dapur harus berupa teks' })
+    .trim()
+    .min(1, { message: 'Nama dapur wajib diisi' })
+    .max(150, { message: 'Nama dapur maksimal 150 karakter' }),
+  address: z
+    .string({ invalid_type_error: 'Alamat dapur harus berupa teks' })
+    .trim()
+    .min(1, { message: 'Alamat dapur wajib diisi' })
+    .max(300, { message: 'Alamat dapur maksimal 300 karakter' }),
+  latitude: z
+    .number({ invalid_type_error: 'Latitude dapur harus berupa angka' })
+    .refine((v) => Number.isFinite(v) && v >= -90 && v <= 90, {
+      message: 'Latitude dapur harus di antara -90 sampai 90',
+    }),
+  longitude: z
+    .number({ invalid_type_error: 'Longitude dapur harus berupa angka' })
+    .refine((v) => Number.isFinite(v) && v >= -180 && v <= 180, {
+      message: 'Longitude dapur harus di antara -180 sampai 180',
+    }),
+});
+
+export type DepotSetting = z.infer<typeof DepotSettingSchema>;
+
+export const DEFAULT_COURIER_CAPACITY_KEY = 'default_courier_capacity';
+export const DEFAULT_COURIER_CAPACITY_DEFAULT = 20;
+
+export const CourierCapacitySettingSchema = z
+  .number({ invalid_type_error: 'Kapasitas kurir harus berupa angka' })
+  .int({ message: 'Kapasitas kurir harus bilangan bulat' })
+  .min(1, { message: 'Kapasitas kurir minimal 1 stop per sesi' })
+  .max(200, { message: 'Kapasitas kurir maksimal 200 stop per sesi' });
+
+export const ZONE_SECTOR_COUNT_KEY = 'zone_sector_count';
+export const ZONE_SECTOR_COUNT_DEFAULT = 4;
+
+export const ZoneSectorCountSettingSchema = z.union([z.literal(4), z.literal(8)], {
+  errorMap: () => ({ message: 'Jumlah sektor zona harus 4 atau 8' }),
+});
+
 /** Semua setting yang punya validasi khusus (dipakai PATCH /admin/settings). */
 export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodType<unknown>> = {
   ...DELIVERY_SETTING_VALUE_SCHEMAS,
+  [DEPOT_SETTING_KEY]: DepotSettingSchema,
   [MEAL_SLOT_WINDOWS_KEY]: MealSlotWindowsSchema,
   [ORDER_CUTOFF_HOURS_KEY]: NonNegativeIntSettingSchema,
   [CANCELLATION_WINDOW_HOURS_KEY]: NonNegativeIntSettingSchema,
+  [DEFAULT_COURIER_CAPACITY_KEY]: CourierCapacitySettingSchema,
+  [ZONE_SECTOR_COUNT_KEY]: ZoneSectorCountSettingSchema,
 };
+
+// ---- Simulasi jarak garis lurus & ongkir otomatis dari dapur (POST /admin/settings/delivery-quote) ----
+export const AdminDeliveryQuoteRequestSchema = z
+  .object({
+    latitude: z
+      .number({ invalid_type_error: 'Latitude harus berupa angka' })
+      .refine((v) => Number.isFinite(v) && v >= -90 && v <= 90, {
+        message: 'Latitude harus di antara -90 sampai 90',
+      })
+      .optional(),
+    longitude: z
+      .number({ invalid_type_error: 'Longitude harus berupa angka' })
+      .refine((v) => Number.isFinite(v) && v >= -180 && v <= 180, {
+        message: 'Longitude harus di antara -180 sampai 180',
+      })
+      .optional(),
+    address: z
+      .string({ invalid_type_error: 'Alamat simulasi harus berupa teks' })
+      .trim()
+      .max(300, { message: 'Alamat simulasi maksimal 300 karakter' })
+      .optional(),
+  })
+  .refine(
+    (val) =>
+      (val.latitude !== undefined && val.longitude !== undefined) ||
+      (val.latitude === undefined &&
+        val.longitude === undefined &&
+        Boolean(val.address && val.address.length > 0)),
+    {
+      message: 'Isi pasangan koordinat (latitude & longitude) atau teks alamat untuk simulasi',
+    },
+  );
+
+export type AdminDeliveryQuoteRequest = z.infer<typeof AdminDeliveryQuoteRequestSchema>;
+
+export const AdminDeliveryQuoteResponseSchema = z.object({
+  targetLatitude: z.number(),
+  targetLongitude: z.number(),
+  resolvedFromAddress: z.boolean(),
+  depotLatitude: z.number(),
+  depotLongitude: z.number(),
+  distanceKm: z.number().nonnegative(),
+  billableExtraKm: z.number().int().nonnegative(),
+  freeRadiusKm: z.number().int().nonnegative(),
+  feePerKm: z.number().int().nonnegative(),
+  maxRadiusKm: z.number().int().nonnegative().nullable(),
+  inRange: z.boolean(),
+  deliveryFee: z.number().int().nonnegative().nullable(),
+});
+
+export type AdminDeliveryQuoteResponse = z.infer<typeof AdminDeliveryQuoteResponseSchema>;

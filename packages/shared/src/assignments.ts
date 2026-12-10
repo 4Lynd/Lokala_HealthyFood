@@ -68,3 +68,34 @@ export const AssignmentPatchResponseSchema = z.object({
 export type AssignmentPatchResponse = z.infer<
   typeof AssignmentPatchResponseSchema
 >;
+
+export const AssignmentListQuerySchema = z.object({
+  date: z
+    .string()
+    .min(1, { message: 'Tanggal wajib diisi (YYYY-MM-DD)' })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Format tanggal harus YYYY-MM-DD' }),
+  slot: MealSlotSchema.optional(),
+});
+
+export type AssignmentListQuery = z.infer<typeof AssignmentListQuerySchema>;
+
+export const AssignmentOverviewItemSchema = AssignmentItemSchema.extend({
+  assigned: z.boolean(),
+  customerEmail: z.string(),
+  addressLabel: z.string().nullable(),
+  city: z.string().nullable(),
+  distanceKm: z.number().nonnegative().nullable(),
+});
+
+export type AssignmentOverviewItem = z.infer<typeof AssignmentOverviewItemSchema>;
+
+export const AssignmentListResponseSchema = z.object({
+  date: z.string(),
+  totalAssigned: z.number().int().nonnegative(),
+  totalUnassigned: z.number().int().nonnegative(),
+  totalUnassignable: z.number().int().nonnegative(),
+  totalBoxes: z.number().int().nonnegative(),
+  assignments: z.array(AssignmentOverviewItemSchema),
+});
+
+export type AssignmentListResponse = z.infer<typeof AssignmentListResponseSchema>;

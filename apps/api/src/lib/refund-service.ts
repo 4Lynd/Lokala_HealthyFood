@@ -472,7 +472,7 @@ export async function listRefunds() {
       orderDay: {
         include: {
           order: {
-            select: { id: true, userId: true, status: true },
+            select: { id: true, userId: true, status: true, weekStart: true },
           },
         },
       },

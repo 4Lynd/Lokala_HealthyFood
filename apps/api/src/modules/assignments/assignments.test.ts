@@ -870,4 +870,199 @@ describe('Admin assignments (M8)', () => {
       await setCapacity(20);
     });
   });
+
+  describe('GET /admin/assignments', () => {
+    it('menolak tanpa token (401) dan peran selain ADMIN (403)', async () => {
+      const unauth = await request('GET', '/api/v1/admin/assignments?date=2026-12-07');
+      expect(unauth.status).toBe(401);
+
+      const forbidden = await request(
+        'GET',
+        '/api/v1/admin/assignments?date=2026-12-07',
+        undefined,
+        testState.userAccessToken ? { Authorization: `Bearer ${testState.userAccessToken}` } : {},
+      );
+      expect(forbidden.status).toBe(403);
+    });
+
+    it('menolak parameter tanggal tidak valid (400)', async () => {
+      const badDate = await request(
+        'GET',
+        '/api/v1/admin/assignments?date=07-12-2026',
+        undefined,
+        testState.adminAccessToken ? { Authorization: `Bearer ${testState.adminAccessToken}` } : {},
+      );
+      expect(badDate.status).toBe(400);
+    });
+
+    it('mengembalikan daftar penugasan, unassignable, dan jarak lurus dari dapur (200)', async () => {
+      const { AssignmentListResponseSchema } = await import('@lokala/shared');
+      const LIST_DATE = '2026-12-28'; // Senin 2026-12-28 WIB
+
+      const passwordHash = await hashPassword(TEST_PASSWORD);
+      const withAddrEmail = 'assign-list-solo@example.com';
+      const noAddrEmail = 'assign-list-noaddr@example.com';
+      await cleanupEmails([withAddrEmail, noAddrEmail]);
+      const withAddrUser = await db.user.create({
+        data: { email: withAddrEmail, passwordHash, role: 'USER', isActive: true },
+      });
+      const noAddrUser = await db.user.create({
+        data: { email: noAddrEmail, passwordHash, role: 'USER', isActive: true },
+      });
+
+      const createdAddress = await db.address.create({
+        data: {
+          userId: withAddrUser.id,
+          label: 'Rumah Solo',
+          street: 'Jl. Slamet Riyadi No. 12',
+          city: 'Surakarta',
+          postalCode: '57111',
+          latitude: -7.57,
+          longitude: 110.82,
+          isDefault: true,
+        },
+      });
+
+      await db.setting.upsert({
+        where: { key: 'depot' },
+        update: {
+          value: {
+            name: 'Dapur Surakarta',
+            address: 'Jl. Slamet Riyadi No. 200, Surakarta',
+            latitude: -7.5666,
+            longitude: 110.8282,
+          },
+        },
+        create: {
+          key: 'depot',
+          value: {
+            name: 'Dapur Surakarta',
+            address: 'Jl. Slamet Riyadi No. 200, Surakarta',
+            latitude: -7.5666,
+            longitude: 110.8282,
+          },
+          description: 'Titik dapur untuk test',
+        },
+      });
+
+      const listPkg = await db.weeklyPackage.create({
+        data: {
+          name: 'assign-test-list-pkg',
+          price: 45000,
+          isPublished: true,
+          weekStart: new Date('2026-12-28T00:00:00Z'),
+          weekEnd: new Date('2027-01-03T23:59:59Z'),
+          deliveryDays: 6,
+          packageDays: {
+            create: [{ dayOfWeek: 1, mealSlot: 'LUNCH', price: 45000, menuName: 'Senin Siang' }],
+          },
+        },
+      });
+
+      const paidWithAddr = await db.order.create({
+        data: {
+          userId: withAddrUser.id,
+          weeklyPackageId: listPkg.id,
+          status: 'PAID',
+          totalAmount: 45000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-28T00:00:00Z'),
+          weekEnd: new Date('2027-01-03T23:59:59Z'),
+          orderDays: {
+            create: [
+              {
+                dayOfWeek: 1,
+                mealSlot: 'LUNCH',
+                quantity: 2,
+                status: 'SCHEDULED',
+                dayPrice: 45000,
+                deliveryFee: 0,
+              },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const paidDayId = paidWithAddr.orderDays[0]?.id ?? '';
+
+      const paidNoAddr = await db.order.create({
+        data: {
+          userId: noAddrUser.id,
+          weeklyPackageId: listPkg.id,
+          status: 'PAID',
+          totalAmount: 45000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-28T00:00:00Z'),
+          weekEnd: new Date('2027-01-03T23:59:59Z'),
+          orderDays: {
+            create: [
+              {
+                dayOfWeek: 1,
+                mealSlot: 'LUNCH',
+                quantity: 1,
+                status: 'SCHEDULED',
+                dayPrice: 45000,
+                deliveryFee: 0,
+              },
+            ],
+          },
+        },
+      });
+
+      try {
+        // Sebelum generate: 1 belum ditugaskan (totalUnassigned >= 1) + 1 tanpa alamat (totalUnassignable >= 1)
+        const beforeGen = await request(
+          'GET',
+          `/api/v1/admin/assignments?date=${LIST_DATE}&slot=LUNCH`,
+          undefined,
+          testState.adminAccessToken
+            ? { Authorization: `Bearer ${testState.adminAccessToken}` }
+            : {},
+        );
+        expect(beforeGen.status).toBe(200);
+        const parsedBefore = AssignmentListResponseSchema.safeParse(beforeGen.body);
+        expect(parsedBefore.success).toBe(true);
+        if (parsedBefore.success) {
+          expect(parsedBefore.data.totalUnassigned).toBeGreaterThanOrEqual(1);
+          expect(parsedBefore.data.totalUnassignable).toBeGreaterThanOrEqual(1);
+        }
+
+        const genRes = await postAuth(
+          '/api/v1/admin/assignments/generate',
+          { date: LIST_DATE, slot: 'LUNCH' },
+          testState.adminAccessToken,
+        );
+        expect(genRes.status).toBe(200);
+
+        const res = await request(
+          'GET',
+          `/api/v1/admin/assignments?date=${LIST_DATE}&slot=LUNCH`,
+          undefined,
+          testState.adminAccessToken
+            ? { Authorization: `Bearer ${testState.adminAccessToken}` }
+            : {},
+        );
+        expect(res.status).toBe(200);
+        const parsed = AssignmentListResponseSchema.safeParse(res.body);
+        expect(parsed.success).toBe(true);
+        if (parsed.success) {
+          expect(parsed.data.date).toBe(LIST_DATE);
+          expect(parsed.data.totalAssigned).toBeGreaterThanOrEqual(1);
+          expect(parsed.data.totalUnassignable).toBeGreaterThanOrEqual(1);
+          const assignedItem = parsed.data.assignments.find(
+            (item) => item.orderDayId === paidDayId,
+          );
+          expect(assignedItem?.assigned).toBe(true);
+          expect(assignedItem?.city).toBe('Surakarta');
+          expect(assignedItem?.distanceKm).not.toBeNull();
+        }
+      } finally {
+        await db.courierAssignment.deleteMany({ where: { orderDayId: paidDayId } });
+        await db.order.deleteMany({ where: { id: { in: [paidWithAddr.id, paidNoAddr.id] } } });
+        await db.weeklyPackage.deleteMany({ where: { id: listPkg.id } });
+        await db.address.deleteMany({ where: { id: createdAddress.id } });
+        await db.user.deleteMany({ where: { id: { in: [withAddrUser.id, noAddrUser.id] } } });
+      }
+    });
+  });
 });

@@ -6,6 +6,13 @@ import { z } from 'zod';
 import { PrismaClient } from '@lokala/db';
 import {
   AddressResponseSchema,
+  AdminAuditLogItemSchema,
+  AdminDeliveryQuoteResponseSchema,
+  AdminOrderItemSchema,
+  AdminOverviewResponseSchema,
+  AdminUserItemSchema,
+  AssignmentGenerateResponseSchema,
+  AssignmentListResponseSchema,
   OrderResponseSchema,
   PackageResponseSchema,
   PayResponseSchema,
@@ -19,6 +26,14 @@ import {
 } from './modules/orders/orders.route';
 import { PackageDetailResponseSchema } from './modules/packages/packages.route';
 import { InvoiceDetailResponseSchema } from './modules/payments/invoice.route';
+import {
+  AdminRefundActionResponseSchema,
+  AdminRefundListItemSchema,
+} from './modules/payments/refunds.route';
+import {
+  AdminSettingsMapResponseSchema,
+  AdminSettingsPatchResponseSchema,
+} from './modules/settings/settings.route';
 
 const db = new PrismaClient();
 let app: { fetch: (request: Request) => Response | Promise<Response> };
@@ -171,7 +186,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     await db.$disconnect();
   });
 
-  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 28 operasi', async () => {
+  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 42 operasi', async () => {
     const res = await rawRequest('GET', '/openapi.json');
     expect(res.status).toBe(200);
     expect(res.contentType).toContain('application/json');
@@ -199,6 +214,17 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/admin/packages/{id}/unpublish': ['patch'],
       '/api/v1/admin/packages/{id}/days': ['post'],
       '/api/v1/admin/packages/{id}/days/{dayId}': ['patch', 'delete'],
+      '/api/v1/admin/settings': ['get', 'patch'],
+      '/api/v1/admin/settings/delivery-quote': ['post'],
+      '/api/v1/admin/assignments': ['get'],
+      '/api/v1/admin/assignments/generate': ['post'],
+      '/api/v1/admin/assignments/{id}': ['patch'],
+      '/api/v1/admin/refunds': ['get', 'patch'],
+      '/api/v1/admin/overview': ['get'],
+      '/api/v1/admin/orders': ['get'],
+      '/api/v1/admin/users': ['get', 'post'],
+      '/api/v1/admin/users/{id}': ['patch'],
+      '/api/v1/admin/audit-logs': ['get'],
       '/api/v1/me/address': ['get', 'put'],
       '/api/v1/orders': ['get', 'post'],
       '/api/v1/orders/{id}': ['get'],
@@ -220,7 +246,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(28);
+    expect(operationCount).toBe(42);
 
     const invoiceSchema =
       doc.paths['/api/v1/orders/{id}/invoice']?.get?.responses?.['200']?.content?.[
@@ -533,7 +559,96 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       },
     );
     expect(cancelRes.status).toBe(201);
-    expect(RefundResponseSchema.safeParse(cancelRes.json).success).toBe(true);
+    const parsedCancel = RefundResponseSchema.safeParse(cancelRes.json);
+    expect(parsedCancel.success).toBe(true);
+
+    // Uji skema OpenAPI untuk admin settings, delivery-quote, assignments, dan refunds
+    const getSettingsRes = await rawRequest('GET', '/api/v1/admin/settings', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(getSettingsRes.status).toBe(200);
+    expect(AdminSettingsMapResponseSchema.safeParse(getSettingsRes.json).success).toBe(true);
+
+    const patchSettingsRes = await rawRequest('PATCH', '/api/v1/admin/settings', {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ delivery_fee_per_km: 2000 }),
+    });
+    expect(patchSettingsRes.status).toBe(200);
+    expect(AdminSettingsPatchResponseSchema.safeParse(patchSettingsRes.json).success).toBe(true);
+
+    const quoteRes = await rawRequest('POST', '/api/v1/admin/settings/delivery-quote', {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ latitude: -7.55, longitude: 110.85 }),
+    });
+    expect(quoteRes.status).toBe(200);
+    expect(AdminDeliveryQuoteResponseSchema.safeParse(quoteRes.json).success).toBe(true);
+
+    const listAssignRes = await rawRequest(
+      'GET',
+      '/api/v1/admin/assignments?date=2026-12-12',
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    expect(listAssignRes.status).toBe(200);
+    expect(AssignmentListResponseSchema.safeParse(listAssignRes.json).success).toBe(true);
+
+    const genAssignRes = await rawRequest('POST', '/api/v1/admin/assignments/generate', {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ date: '2026-12-20' }),
+    });
+    expect(genAssignRes.status).toBe(200);
+    expect(AssignmentGenerateResponseSchema.safeParse(genAssignRes.json).success).toBe(true);
+
+    const listRefundsRes = await rawRequest('GET', '/api/v1/admin/refunds', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(listRefundsRes.status).toBe(200);
+    expect(z.array(AdminRefundListItemSchema).safeParse(listRefundsRes.json).success).toBe(true);
+
+    if (parsedCancel.success) {
+      const approveRefundRes = await rawRequest('PATCH', '/api/v1/admin/refunds', {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ refundId: parsedCancel.data.id, action: 'APPROVE' }),
+      });
+      expect(approveRefundRes.status).toBe(200);
+      expect(AdminRefundActionResponseSchema.safeParse(approveRefundRes.json).success).toBe(true);
+    }
+
+    // Uji skema OpenAPI untuk modul operasional admin (overview, orders, users, audit-logs)
+    const overviewRes = await rawRequest('GET', '/api/v1/admin/overview', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(overviewRes.status).toBe(200);
+    expect(AdminOverviewResponseSchema.safeParse(overviewRes.json).success).toBe(true);
+
+    const adminOrdersRes = await rawRequest('GET', '/api/v1/admin/orders', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminOrdersRes.status).toBe(200);
+    expect(z.array(AdminOrderItemSchema).safeParse(adminOrdersRes.json).success).toBe(true);
+
+    const adminUsersRes = await rawRequest('GET', '/api/v1/admin/users', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminUsersRes.status).toBe(200);
+    expect(z.array(AdminUserItemSchema).safeParse(adminUsersRes.json).success).toBe(true);
+
+    const adminAuditRes = await rawRequest('GET', '/api/v1/admin/audit-logs?limit=10', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminAuditRes.status).toBe(200);
+    expect(z.array(AdminAuditLogItemSchema).safeParse(adminAuditRes.json).success).toBe(true);
   });
 
   it('menolak body kosong, bukan JSON, dan JSON rusak dengan 400 VALIDATION_ERROR di endpoint terkonversi', async () => {
@@ -544,6 +659,11 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       { method: 'POST', path: '/api/v1/logout' },
       { method: 'POST', path: '/api/v1/admin/packages', token: adminToken },
       { method: 'POST', path: `/api/v1/admin/packages/${createdPackageId}/days`, token: adminToken },
+      { method: 'POST', path: '/api/v1/admin/settings/delivery-quote', token: adminToken },
+      { method: 'POST', path: '/api/v1/admin/assignments/generate', token: adminToken },
+      { method: 'PATCH', path: '/api/v1/admin/refunds', token: adminToken },
+      { method: 'POST', path: '/api/v1/admin/users', token: adminToken },
+      { method: 'PATCH', path: '/api/v1/admin/users/dummy-id', token: adminToken },
       { method: 'PUT', path: '/api/v1/me/address', token: userToken },
       { method: 'POST', path: '/api/v1/orders', token: userToken },
       { method: 'POST', path: `/api/v1/orders/${orderIdForVa}/pay`, token: userToken },

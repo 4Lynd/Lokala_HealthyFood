@@ -431,4 +431,196 @@ describe('Settings (M3)', () => {
       expect(res.status).toBe(403);
     });
   });
+
+  describe('Setting dapur (depot), kapasitas kurir, sektor & POST /admin/settings/delivery-quote', () => {
+    const QUOTE_KEYS = [
+      'depot',
+      'free_delivery_radius_km',
+      'delivery_fee_per_km',
+      'max_delivery_radius_km',
+      'default_courier_capacity',
+      'zone_sector_count',
+    ];
+    let savedBackup: Array<{ key: string; existed: boolean; value: unknown }> = [];
+
+    beforeAll(async () => {
+      savedBackup = [];
+      for (const key of QUOTE_KEYS) {
+        const row = await db.setting.findUnique({ where: { key } });
+        savedBackup.push({ key, existed: Boolean(row), value: row ? row.value : null });
+      }
+    });
+
+    afterAll(async () => {
+      for (const item of savedBackup) {
+        if (!item.existed) {
+          await db.setting.deleteMany({ where: { key: item.key } });
+        } else if (item.value !== null && typeof item.value === 'object') {
+          await db.setting.upsert({
+            where: { key: item.key },
+            create: { key: item.key, value: item.value },
+            update: { value: item.value },
+          });
+        } else if (typeof item.value === 'number' || typeof item.value === 'string' || typeof item.value === 'boolean') {
+          await db.setting.upsert({
+            where: { key: item.key },
+            create: { key: item.key, value: item.value },
+            update: { value: item.value },
+          });
+        }
+      }
+    });
+
+    it('menolak depot dengan koordinat di luar rentang bumi atau sektor selain 4/8 (400)', async () => {
+      const badDepot = await patchAuth(
+        '/api/v1/admin/settings',
+        {
+          depot: {
+            name: 'Dapur Solo',
+            address: 'Jl. Slamet Riyadi, Surakarta',
+            latitude: -95,
+            longitude: 110.82,
+          },
+        },
+        adminAccessToken,
+      );
+      expect(badDepot.status).toBe(400);
+
+      const badSector = await patchAuth(
+        '/api/v1/admin/settings',
+        { zone_sector_count: 6 },
+        adminAccessToken,
+      );
+      expect(badSector.status).toBe(400);
+
+      const badCap = await patchAuth(
+        '/api/v1/admin/settings',
+        { default_courier_capacity: 0 },
+        adminAccessToken,
+      );
+      expect(badCap.status).toBe(400);
+    });
+
+    it('POST /admin/settings/delivery-quote menolak tanpa token (401) dan role USER (403)', async () => {
+      const unauth = await request('POST', '/api/v1/admin/settings/delivery-quote', {
+        latitude: -7.5666,
+        longitude: 110.8282,
+      });
+      expect(unauth.status).toBe(401);
+
+      const forbidden = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        { latitude: -7.5666, longitude: 110.8282 },
+        { Authorization: `Bearer ${userAccessToken}` },
+      );
+      expect(forbidden.status).toBe(403);
+    });
+
+    it('POST /admin/settings/delivery-quote mengembalikan 409 bila titik dapur belum diatur', async () => {
+      await db.setting.deleteMany({ where: { key: 'depot' } });
+      const res = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        { latitude: -7.5666, longitude: 110.8282 },
+        { Authorization: `Bearer ${adminAccessToken}` },
+      );
+      expect(res.status).toBe(409);
+    });
+
+    it('menyimpan lokasi dapur Surakarta & ongkir >10 km lalu menghitung simulasi jarak lurus otomatis', async () => {
+      const saveRes = await patchAuth(
+        '/api/v1/admin/settings',
+        {
+          depot: {
+            name: 'Dapur Lokala Surakarta',
+            address: 'Jl. Slamet Riyadi No. 200, Surakarta',
+            latitude: -7.5666,
+            longitude: 110.8282,
+          },
+          free_delivery_radius_km: 10,
+          delivery_fee_per_km: 2500,
+          max_delivery_radius_km: 20,
+          default_courier_capacity: 20,
+          zone_sector_count: 8,
+        },
+        adminAccessToken,
+      );
+      expect(saveRes.status).toBe(200);
+
+      const { AdminDeliveryQuoteResponseSchema } = await import('@lokala/shared');
+
+      // 1) Titik dekat (< 10 km dari dapur) -> gratis ongkir (Rp0)
+      const nearRes = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        { latitude: -7.575, longitude: 110.83 },
+        { Authorization: `Bearer ${adminAccessToken}` },
+      );
+      expect(nearRes.status).toBe(200);
+      const nearParsed = AdminDeliveryQuoteResponseSchema.safeParse(nearRes.body);
+      expect(nearParsed.success).toBe(true);
+      if (nearParsed.success) {
+        expect(nearParsed.data.inRange).toBe(true);
+        expect(nearParsed.data.distanceKm).toBeLessThanOrEqual(10);
+        expect(nearParsed.data.billableExtraKm).toBe(0);
+        expect(nearParsed.data.deliveryFee).toBe(0);
+      }
+
+      // 2) Titik > 10 km tetapi <= 20 km (~12.4 km ke arah timur/utara) -> kena tarif ceil(jarak - 10) * 2500
+      const midRes = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        { latitude: -7.455, longitude: 110.8282 },
+        { Authorization: `Bearer ${adminAccessToken}` },
+      );
+      expect(midRes.status).toBe(200);
+      const midParsed = AdminDeliveryQuoteResponseSchema.safeParse(midRes.body);
+      expect(midParsed.success).toBe(true);
+      if (midParsed.success) {
+        expect(midParsed.data.inRange).toBe(true);
+        expect(midParsed.data.distanceKm).toBeGreaterThan(10);
+        expect(midParsed.data.distanceKm).toBeLessThanOrEqual(20);
+        expect(midParsed.data.billableExtraKm).toBeGreaterThan(0);
+        expect(midParsed.data.deliveryFee).toBe(midParsed.data.billableExtraKm * 2500);
+      }
+
+      // 3) Titik > 20 km -> inRange: false, deliveryFee: null
+      const farRes = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        { latitude: -7.3, longitude: 110.8282 },
+        { Authorization: `Bearer ${adminAccessToken}` },
+      );
+      expect(farRes.status).toBe(200);
+      const farParsed = AdminDeliveryQuoteResponseSchema.safeParse(farRes.body);
+      expect(farParsed.success).toBe(true);
+      if (farParsed.success) {
+        expect(farParsed.data.inRange).toBe(false);
+        expect(farParsed.data.deliveryFee).toBeNull();
+      }
+
+      // 4) Simulasi dari teks alamat (resolvedFromAddress: true) & tolak input kosong (400)
+      const addrRes = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        { address: 'Laweyan, Surakarta' },
+        { Authorization: `Bearer ${adminAccessToken}` },
+      );
+      expect(addrRes.status).toBe(200);
+      const addrParsed = AdminDeliveryQuoteResponseSchema.safeParse(addrRes.body);
+      expect(addrParsed.success).toBe(true);
+      if (addrParsed.success) {
+        expect(addrParsed.data.resolvedFromAddress).toBe(true);
+      }
+
+      const badQuote = await request(
+        'POST',
+        '/api/v1/admin/settings/delivery-quote',
+        {},
+        { Authorization: `Bearer ${adminAccessToken}` },
+      );
+      expect(badQuote.status).toBe(400);
+    });
+  });
 });

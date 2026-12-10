@@ -1441,6 +1441,10 @@ export interface paths {
                         menuName?: string;
                         description?: string | null;
                         dailyQuota?: number | null;
+                        packageItems?: {
+                            menuItemName: string;
+                            itemPrice: number;
+                        }[];
                     };
                 };
             };
@@ -1608,6 +1612,256 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ambil semua pengaturan sistem (Admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Peta kunci pengaturan sistem beserta nilai default aktif */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Perbarui satu atau beberapa pengaturan sistem (Admin) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            responses: {
+                /** @description Daftar pengaturan yang berhasil diperbarui */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            key: string;
+                            value?: unknown;
+                        }[];
+                    };
+                };
+                /** @description Input pengaturan tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/settings/delivery-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulasi jarak lurus dari dapur dan ongkir per sesi otomatis (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        latitude?: number;
+                        longitude?: number;
+                        address?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Hasil kalkulasi jarak lurus dari lokasi dapur dan ongkir per sesi */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            targetLatitude: number;
+                            targetLongitude: number;
+                            resolvedFromAddress: boolean;
+                            depotLatitude: number;
+                            depotLongitude: number;
+                            distanceKm: number;
+                            billableExtraKm: number;
+                            freeRadiusKm: number;
+                            feePerKm: number;
+                            maxRadiusKm: number | null;
+                            inRange: boolean;
+                            deliveryFee: number | null;
+                        };
+                    };
+                };
+                /** @description Koordinat atau alamat simulasi tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Titik dapur (depot) belum diatur */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2678,6 +2932,1242 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar semua pengajuan pembatalan dan refund (Admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar semua refund */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "REQUESTED" | "APPROVED" | "REJECTED" | "PROCESSING" | "REFUNDED" | "FAILED";
+                            amount: number;
+                            reason: string | null;
+                            rfdNo: string | null;
+                            gatewayRef: string | null;
+                            /** Format: date-time */
+                            processedAt: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            orderDay: {
+                                id: string;
+                                dayOfWeek: number;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                quantity: number;
+                                /** @enum {string} */
+                                status: "SCHEDULED" | "CANCEL_PENDING" | "CANCELLED" | "IN_PRODUCTION" | "READY" | "OUT_FOR_DELIVERY" | "DELIVERED" | "FAILED";
+                                order: {
+                                    id: string;
+                                    userId: string;
+                                    /** @enum {string} */
+                                    status: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
+                                    /** Format: date-time */
+                                    weekStart: string;
+                                };
+                            };
+                            user: {
+                                id: string;
+                                email: string;
+                                /** @enum {string} */
+                                role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                            };
+                            admin: {
+                                id: string;
+                                email: string;
+                                /** @enum {string} */
+                                role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                            } | null;
+                        }[];
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Setujui, tolak, atau proses pengembalian dana manual (Admin) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        refundId: string;
+                        /** @enum {string} */
+                        action: "APPROVE" | "REJECT" | "PROCESS";
+                        adminNote?: string | null;
+                        referenceNumber?: string | null;
+                        rejectionReason?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Status refund berhasil diperbarui */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "REQUESTED" | "APPROVED" | "REJECTED" | "PROCESSING" | "REFUNDED" | "FAILED";
+                            /** @enum {string} */
+                            action: "APPROVE" | "REJECT" | "PROCESS";
+                            rfdNo?: string | null;
+                            /** @enum {string} */
+                            paymentStatus?: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                        };
+                    };
+                };
+                /** @description Input tidak valid, alasan tolak kosong, atau nomor referensi kosong */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Refund tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Status refund tidak sesuai atau total refund melebihi dana dibayar */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terjadi kesalahan pada server */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar penugasan kurir dan sesi pesanan pada tanggal tertentu (Admin) */
+        get: {
+            parameters: {
+                query: {
+                    date: string;
+                    slot?: "LUNCH" | "DINNER";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar penugasan kurir per sesi pada tanggal terpilih */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            date: string;
+                            totalAssigned: number;
+                            totalUnassigned: number;
+                            totalUnassignable: number;
+                            totalBoxes: number;
+                            assignments: {
+                                id: string;
+                                orderId: string;
+                                orderDayId: string;
+                                courierId: string;
+                                courierEmail: string | null;
+                                dayOfWeek: number;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                quantity: number;
+                                status: string;
+                                isManual: boolean;
+                                unassignable: boolean;
+                                reason: string | null;
+                                assigned: boolean;
+                                customerEmail: string;
+                                addressLabel: string | null;
+                                city: string | null;
+                                distanceKm: number | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Parameter tanggal atau sesi tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assignments/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kelompokkan dan tugaskan kurir otomatis per tanggal/sesi (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        date: string;
+                        /** @enum {string|null} */
+                        slot?: "LUNCH" | "DINNER" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Hasil penugasan kurir otomatis */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            date: string;
+                            totalAssignable: number;
+                            totalUnassignable: number;
+                            totalBoxes: number;
+                            assignments: {
+                                id: string;
+                                orderId: string;
+                                orderDayId: string;
+                                courierId: string;
+                                courierEmail: string | null;
+                                dayOfWeek: number;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                quantity: number;
+                                status: string;
+                                isManual: boolean;
+                                unassignable: boolean;
+                                reason: string | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Input tidak valid, depot belum diatur, atau belum ada kurir aktif */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assignments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Pindahkan kurir penugasan secara manual (Admin) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        courierId?: string | null;
+                        stopOrder?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Penugasan berhasil diperbarui secara manual */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            courierId: string;
+                            courierEmail: string | null;
+                            stopOrder: number | null;
+                            isManual: boolean;
+                        };
+                    };
+                };
+                /** @description Kurir tidak aktif/bukan COURIER atau kapasitas kurir terlampaui */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Penugasan tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ringkasan dashboard dan laporan operasional harian/mingguan (Admin) */
+        get: {
+            parameters: {
+                query?: {
+                    date?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Ringkasan metrik pesanan, pendapatan, ongkir, refund, dan kesiapan dapur */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            date: string;
+                            ordersByStatus: {
+                                total: number;
+                                paid: number;
+                                pendingPayment: number;
+                                expired: number;
+                                cancelled: number;
+                                draft: number;
+                            };
+                            financials: {
+                                grossPaidRevenue: number;
+                                totalDeliveryFeePaid: number;
+                                totalRefundedAmount: number;
+                                netRevenue: number;
+                            };
+                            todayBoxes: {
+                                lunchStops: number;
+                                lunchBoxes: number;
+                                dinnerStops: number;
+                                dinnerBoxes: number;
+                                totalStops: number;
+                                totalBoxes: number;
+                            };
+                            pendingRefundRequests: number;
+                            approvedRefundsAwaitingProcess: number;
+                            publishedPackagesCount: number;
+                            activeCouriersCount: number;
+                            readiness: {
+                                depotConfigured: boolean;
+                                depotName: string | null;
+                                depotAddress: string | null;
+                                depotInSurakarta: boolean;
+                                freeDeliveryRadiusKm: number;
+                                deliveryFeePerKm: number;
+                                maxDeliveryRadiusKm: number | null;
+                                deliveryFeeNeedsAttention: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description Parameter tanggal tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar semua pesanan pelanggan beserta jarak dari dapur dan status bayar (Admin) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
+                    weekStart?: string;
+                    courierId?: string;
+                    search?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar pesanan seluruh pelanggan sesuai filter */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            userId: string;
+                            customerEmail: string;
+                            weeklyPackageId: string;
+                            packageName: string;
+                            /** @enum {string} */
+                            status: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
+                            totalAmount: number;
+                            deliveryFee: number;
+                            weekStart: string;
+                            weekEnd: string;
+                            createdAt: string;
+                            updatedAt: string;
+                            customerAddress: {
+                                label: string;
+                                street: string;
+                                city: string;
+                                postalCode: string;
+                                note: string | null;
+                                latitude: number;
+                                longitude: number;
+                                distanceKm: number | null;
+                            } | null;
+                            payment: {
+                                id: string;
+                                /** @enum {string} */
+                                method: "QRIS" | "VA";
+                                /** @enum {string} */
+                                status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                                amount: number;
+                                providerRef: string | null;
+                                paidAt: string | null;
+                                expiredAt: string | null;
+                            } | null;
+                            invoice: {
+                                id: string;
+                                invoiceNo: string;
+                                amount: number;
+                                issuedAt: string;
+                            } | null;
+                            orderDays: {
+                                id: string;
+                                dayOfWeek: number;
+                                date: string;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                quantity: number;
+                                /** @enum {string} */
+                                status: "SCHEDULED" | "CANCEL_PENDING" | "CANCELLED" | "IN_PRODUCTION" | "READY" | "OUT_FOR_DELIVERY" | "DELIVERED" | "FAILED";
+                                dayPrice: number;
+                                deliveryFee: number;
+                                note: string | null;
+                                courierId: string | null;
+                                courierEmail: string | null;
+                            }[];
+                        }[];
+                    };
+                };
+                /** @description Parameter filter tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar semua akun pengguna lintas peran (Admin) */
+        get: {
+            parameters: {
+                query?: {
+                    role?: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                    isActive?: "true" | "false";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar akun pengguna tanpa field rahasia */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** Format: email */
+                            email: string;
+                            /** @enum {string} */
+                            role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                            isActive: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+                /** @description Parameter filter tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Buat akun pengguna baru untuk peran apa pun (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: email */
+                        email: string;
+                        password: string;
+                        /** @enum {string} */
+                        role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                    };
+                };
+            };
+            responses: {
+                /** @description Akun pengguna berhasil dibuat */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** Format: email */
+                            email: string;
+                            /** @enum {string} */
+                            role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                            isActive: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Input akun tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Email sudah terdaftar */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terjadi kesalahan pada server */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Aktif/nonaktifkan akun, ubah peran, atau reset password pengguna (Admin) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        role?: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                        isActive?: boolean;
+                        newPassword?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Akun pengguna berhasil diperbarui */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** Format: email */
+                            email: string;
+                            /** @enum {string} */
+                            role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                            isActive: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Input perubahan akun tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akun pengguna tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Admin tidak boleh menonaktifkan atau menurunkan peran diri sendiri */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terjadi kesalahan pada server */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar riwayat audit log aksi admin (Admin) */
+        get: {
+            parameters: {
+                query?: {
+                    entityType?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar riwayat audit log terbaru */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            action: string;
+                            entityType: string;
+                            entityId: string;
+                            userId: string | null;
+                            actorEmail: string | null;
+                            oldValues?: unknown;
+                            newValues?: unknown;
+                            createdAt: string;
+                        }[];
+                    };
+                };
+                /** @description Parameter filter audit log tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;

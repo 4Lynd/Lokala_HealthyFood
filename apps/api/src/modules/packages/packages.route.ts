@@ -63,6 +63,15 @@ export const PackageDayUpdateBodySchema = z.object({
   menuName: z.string().min(1).optional(),
   description: z.string().optional().nullable(),
   dailyQuota: z.number().int().positive().optional().nullable(),
+  packageItems: z
+    .array(
+      z.object({
+        menuItemName: z.string().min(1, { message: 'Nama item menu wajib diisi' }),
+        itemPrice: z.number().int().positive(),
+      }),
+    )
+    .min(1, { message: 'Minimal satu item menu per hari' })
+    .optional(),
 });
 
 const PackageIdParamSchema = z.object({
@@ -762,10 +771,22 @@ app.openapi(adminUpdatePackageDayRoute, async (c) => {
   if (input.dailyQuota !== undefined)
     updateData.dailyQuota = input.dailyQuota ?? null;
 
-  const pkgDay = await db.packageDay.update({
-    where: { id: dayId },
-    data: updateData,
-    include: { packageItems: true },
+  const pkgDay = await db.$transaction(async (tx) => {
+    if (input.packageItems !== undefined) {
+      await tx.packageItem.deleteMany({ where: { packageDayId: dayId } });
+      await tx.packageItem.createMany({
+        data: input.packageItems.map((item) => ({
+          packageDayId: dayId,
+          menuItemName: item.menuItemName,
+          itemPrice: item.itemPrice,
+        })),
+      });
+    }
+    return tx.packageDay.update({
+      where: { id: dayId },
+      data: updateData,
+      include: { packageItems: true },
+    });
   });
 
   await auditLog({
