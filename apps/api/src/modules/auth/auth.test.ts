@@ -541,5 +541,162 @@ describe('Auth (M2)', () => {
       expect(followUp.status).toBe(200);
     });
   });
+
+  describe('POST /api/v1/auth/google & PATCH /api/v1/me/profile', () => {
+    it('membuat user baru via Google OAuth dengan profileCompleted=false dan hasAddress=false', async () => {
+      const ts = Date.now();
+      const email = `google-new-${ts}@gmail.com`;
+      const res = await postAuth('/api/v1/auth/google', {
+        idToken: `mock-google:${email}|sub-new-${ts}|Budi Santoso`,
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        accessToken: string;
+        refreshToken: string;
+        user: {
+          email: string;
+          role: string;
+          name: string | null;
+          profileCompleted: boolean;
+          hasAddress: boolean;
+        };
+      };
+      expect(body.accessToken).toBeTruthy();
+      expect(body.refreshToken).toBeTruthy();
+      expect(body.user.email).toBe(email);
+      expect(body.user.role).toBe('USER');
+      expect(body.user.name).toBe('Budi Santoso');
+      expect(body.user.profileCompleted).toBe(false);
+      expect(body.user.hasAddress).toBe(false);
+
+      // User Google-only tidak bisa login dengan email + password.
+      const passwordLogin = await login(email, TEST_PASSWORD);
+      expect(passwordLogin.status).toBe(401);
+    });
+
+    it('menautkan akun USER lama yang emailnya cocok secara otomatis', async () => {
+      const ts = Date.now();
+      const passwordHash = await hashPassword(TEST_PASSWORD);
+      const existing = await db.user.create({
+        data: { email: `google-link-${ts}@lokala.test`, passwordHash, role: 'USER' },
+      });
+      const res = await postAuth('/api/v1/auth/google', {
+        idToken: `mock-google:${existing.email}|sub-linked-${ts}|User Terhubung`,
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as { user: { id: string; email: string } };
+      expect(body.user.id).toBe(existing.id);
+
+      const dbUser = await db.user.findUnique({ where: { id: existing.id } });
+      expect(dbUser?.googleId).toBe(`sub-linked-${ts}`);
+    });
+
+    it('menolak login Google untuk akun operasional (ADMIN) dengan 403', async () => {
+      const res = await postAuth('/api/v1/auth/google', {
+        idToken: `mock-google:${TEST_ADMIN_EMAIL}|sub-admin-1|Admin`,
+      });
+      expect(res.status).toBe(403);
+      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
+    });
+
+    it('menolak token Google tidak valid atau email belum terverifikasi dengan 401', async () => {
+      const invalid = await postAuth('/api/v1/auth/google', { idToken: 'bukan-token-google' });
+      expect(invalid.status).toBe(401);
+
+      const unverified = await postAuth('/api/v1/auth/google', {
+        idToken: 'mock-google:unverified@gmail.com|sub-unv|Nama|false',
+      });
+      expect(unverified.status).toBe(401);
+    });
+
+    it('PATCH /api/v1/me/profile menyimpan data diri dan membolehkan nomor telepon sama antar user', async () => {
+      const ts = Date.now();
+      const email1 = `prof1-${ts}@gmail.com`;
+      const email2 = `prof2-${ts}@gmail.com`;
+      const g1 = await postAuth('/api/v1/auth/google', {
+        idToken: `mock-google:${email1}|sub-p1-${ts}|User Satu`,
+      });
+      const g2 = await postAuth('/api/v1/auth/google', {
+        idToken: `mock-google:${email2}|sub-p2-${ts}|User Dua`,
+      });
+      const token1 = (g1.body as { accessToken: string }).accessToken;
+      const token2 = (g2.body as { accessToken: string }).accessToken;
+
+      const patchProfile = async (token: string | undefined, payload: unknown) => {
+        const res = await app.fetch(
+          new Request('http://localhost/api/v1/me/profile', {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify(payload),
+          }),
+        );
+        return { status: res.status, body: await res.json() };
+      };
+
+      // Tanpa auth -> 401
+      const noAuth = await patchProfile(undefined, {
+        name: 'Ayu',
+        birthDate: '1998-05-12',
+        gender: 'FEMALE',
+        phone: '081234567890',
+      });
+      expect(noAuth.status).toBe(401);
+
+      // Admin tidak boleh pakai endpoint profil pelanggan -> 403
+      const adminLogin = await login(TEST_ADMIN_EMAIL, TEST_PASSWORD);
+      const adminToken = (adminLogin.body as { accessToken: string }).accessToken;
+      const adminPatch = await patchProfile(adminToken, {
+        name: 'Admin',
+        birthDate: '1990-01-01',
+        gender: 'MALE',
+        phone: '081234567890',
+      });
+      expect(adminPatch.status).toBe(403);
+
+      // Input tidak valid -> 400
+      const badInput = await patchProfile(token1, {
+        name: 'A',
+        birthDate: '2099-01-01',
+        gender: 'MALE',
+        phone: '12345',
+      });
+      expect(badInput.status).toBe(400);
+
+      // Sukses simpan profil user 1 (08...)
+      const ok1 = await patchProfile(token1, {
+        name: 'Siti Rahma',
+        birthDate: '1997-08-17',
+        gender: 'FEMALE',
+        phone: '081234567890',
+      });
+      expect(ok1.status).toBe(200);
+      const u1 = ok1.body as {
+        name: string;
+        birthDate: string;
+        gender: string;
+        phone: string;
+        profileCompleted: boolean;
+        hasAddress: boolean;
+      };
+      expect(u1.name).toBe('Siti Rahma');
+      expect(u1.birthDate).toBe('1997-08-17');
+      expect(u1.gender).toBe('FEMALE');
+      expect(u1.phone).toBe('081234567890');
+      expect(u1.profileCompleted).toBe(true);
+      expect(u1.hasAddress).toBe(false);
+
+      // User 2 memakai nomor telepon yang sama -> tetap 200 (+62...)
+      const ok2 = await patchProfile(token2, {
+        name: 'Budi Pratama',
+        birthDate: '1995-03-21',
+        gender: 'MALE',
+        phone: '+6281234567890',
+      });
+      expect(ok2.status).toBe(200);
+    });
+  });
 });
 

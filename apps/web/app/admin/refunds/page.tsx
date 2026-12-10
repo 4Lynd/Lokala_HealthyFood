@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { orderDayDateString } from '@lokala/shared';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient, type paths } from '@/lib/api-client';
 import {
@@ -140,31 +141,30 @@ export default function AdminRefundsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-            Kelola Pembatalan &amp; Refund
-          </h1>
-          <p className="mt-1.5 max-w-3xl text-base text-muted-foreground">
+      <PageHeader
+        title="Kelola Pembatalan & Refund"
+        description={
+          <>
             Tinjau pengajuan pembatalan per sesi sebelum batas waktu masak, setujui atau tolak
             dengan alasan, lalu catat nomor referensi transfer manual untuk menerbitkan nota kredit{' '}
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
               RFD/YYYY/MM/NNNNNN
             </code>
             .
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void refundsQuery.refetch()}
-          disabled={refundsQuery.isFetching}
-        >
-          {refundsQuery.isFetching ? 'Memuat...' : 'Segarkan'}
-        </Button>
-      </div>
+          </>
+        }
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refundsQuery.refetch()}
+            disabled={refundsQuery.isFetching}
+          >
+            {refundsQuery.isFetching ? 'Memuat...' : 'Segarkan'}
+          </Button>
+        }
+      />
 
       {/* Filter Tab Pill */}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter status refund">

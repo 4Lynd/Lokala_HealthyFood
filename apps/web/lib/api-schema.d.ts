@@ -85,6 +85,13 @@ export interface paths {
                                 role: "ADMIN" | "CHEF" | "COURIER" | "USER";
                                 isActive: boolean;
                                 createdAt: string;
+                                name?: string | null;
+                                birthDate?: string | null;
+                                /** @enum {string|null} */
+                                gender?: "MALE" | "FEMALE" | null;
+                                phone?: string | null;
+                                profileCompleted?: boolean;
+                                hasAddress?: boolean;
                             };
                         };
                     };
@@ -170,6 +177,13 @@ export interface paths {
                                 role: "ADMIN" | "CHEF" | "COURIER" | "USER";
                                 isActive: boolean;
                                 createdAt: string;
+                                name?: string | null;
+                                birthDate?: string | null;
+                                /** @enum {string|null} */
+                                gender?: "MALE" | "FEMALE" | null;
+                                phone?: string | null;
+                                profileCompleted?: boolean;
+                                hasAddress?: boolean;
                             };
                         };
                     };
@@ -190,6 +204,124 @@ export interface paths {
                 };
                 /** @description Email/password salah atau akun tidak aktif */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terlalu banyak percobaan login */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Masuk atau daftar pelanggan menggunakan Google OAuth ID Token */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        idToken: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Autentikasi Google berhasil */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            accessToken: string;
+                            refreshToken: string;
+                            accessTokenExpiresIn: number;
+                            user: {
+                                id: string;
+                                /** Format: email */
+                                email: string;
+                                /** @enum {string} */
+                                role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                                isActive: boolean;
+                                createdAt: string;
+                                name?: string | null;
+                                birthDate?: string | null;
+                                /** @enum {string|null} */
+                                gender?: "MALE" | "FEMALE" | null;
+                                phone?: string | null;
+                                profileCompleted?: boolean;
+                                hasAddress?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description Input tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Token Google tidak valid atau akun tidak aktif */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akun operasional harus masuk dengan email dan password */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -387,6 +519,13 @@ export interface paths {
                             role: "ADMIN" | "CHEF" | "COURIER" | "USER";
                             isActive: boolean;
                             createdAt: string;
+                            name?: string | null;
+                            birthDate?: string | null;
+                            /** @enum {string|null} */
+                            gender?: "MALE" | "FEMALE" | null;
+                            phone?: string | null;
+                            profileCompleted?: boolean;
+                            hasAddress?: boolean;
                         };
                     };
                 };
@@ -412,6 +551,109 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Lengkapi atau perbarui data diri pelanggan */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        birthDate: string;
+                        /** @enum {string} */
+                        gender: "MALE" | "FEMALE";
+                        phone: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Profil pelanggan berhasil diperbarui */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** Format: email */
+                            email: string;
+                            /** @enum {string} */
+                            role: "ADMIN" | "CHEF" | "COURIER" | "USER";
+                            isActive: boolean;
+                            createdAt: string;
+                            name?: string | null;
+                            birthDate?: string | null;
+                            /** @enum {string|null} */
+                            gender?: "MALE" | "FEMALE" | null;
+                            phone?: string | null;
+                            profileCompleted?: boolean;
+                            hasAddress?: boolean;
+                        };
+                    };
+                };
+                /** @description Input tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/v1/admin-check": {

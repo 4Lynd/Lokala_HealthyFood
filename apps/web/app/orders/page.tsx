@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { PageHeader } from '@/components/page-header';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -66,20 +67,18 @@ export default function OrdersListPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Pesanan Saya</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Pantau status pembayaran, unduh nota, atau kelola jadwal makan per sesi.
-          </p>
-        </div>
-        <Link
-          href="/packages"
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-        >
-          Pesan Paket Baru
-        </Link>
-      </div>
+      <PageHeader
+        title="Pesanan Saya"
+        description="Pantau status pembayaran, unduh nota, atau kelola jadwal makan per sesi."
+        actions={
+          <Link
+            href="/packages"
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            Pesan Paket Baru
+          </Link>
+        }
+      />
 
       {ordersQuery.isLoading && (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">

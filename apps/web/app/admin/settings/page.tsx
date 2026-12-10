@@ -35,6 +35,7 @@ import {
   type Coordinates,
 } from '@/components/google-map-picker';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
 import { extractApiError, formatDeliveryFee, formatRupiah } from '@/lib/format';
@@ -374,16 +375,10 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-          Lokasi Dapur, Ongkir &amp; Jadwal Operasional
-        </h1>
-        <p className="mt-1.5 max-w-3xl text-base leading-relaxed text-muted-foreground">
-          Sistem menghitung jarak lurus otomatis dari titik dapur ke titik pin alamat pelanggan saat
-          pemesanan dibuat, lalu membekukan ongkir per sesi agar pesanan lama tidak berubah ketika
-          tarif diperbarui.
-        </p>
-      </div>
+      <PageHeader
+        title="Lokasi Dapur, Ongkir & Jadwal Operasional"
+        description="Sistem menghitung jarak lurus otomatis dari titik dapur ke titik pin alamat pelanggan saat pemesanan dibuat, lalu membekukan ongkir per sesi agar pesanan lama tidak berubah ketika tarif diperbarui."
+      />
 
       {settingsQuery.isLoading && (
         <Card className="border border-border">

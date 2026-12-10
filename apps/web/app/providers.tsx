@@ -13,6 +13,9 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { UserResponse } from '@lokala/shared';
+import { Button, ButtonLink } from '../components/ui/button';
+import { WorkspaceSidebarLayout } from '../components/workspace-sidebar';
+import { siteContent } from '../content/site';
 import {
   apiClient,
   bffLogout,
@@ -31,6 +34,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const PUBLIC_PATHS = new Set(['/', '/login', '/register']);
+const AUTH_FORM_PATHS = new Set(['/login', '/register', '/complete-profile']);
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
@@ -49,9 +53,6 @@ function AppShell({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
-  const isAdminRoute = pathname.startsWith('/admin');
-  const containerMaxWidth = isAdminRoute ? 'max-w-[1184px]' : 'max-w-5xl';
-
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
@@ -61,148 +62,112 @@ function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
-  const showRoleMismatchBanner =
-    Boolean(user) &&
-    ((isAdminRoute && user?.role !== 'ADMIN') ||
-      (!isAdminRoute &&
-        !PUBLIC_PATHS.has(pathname) &&
-        user?.role !== 'USER'));
+  const isAdminRoute = pathname.startsWith('/admin');
+  const isAuthFormPage = AUTH_FORM_PATHS.has(pathname);
 
+  // Gunakan layout Sidebar penuh saat pengguna sudah masuk (USER maupun ADMIN) di halaman aplikasi.
+  if (user && !isAuthFormPage) {
+    const showRoleMismatchBanner =
+      (isAdminRoute && user.role !== 'ADMIN') ||
+      (!isAdminRoute && !PUBLIC_PATHS.has(pathname) && user.role !== 'USER');
+
+    const mismatchNode = showRoleMismatchBanner ? (
+      <div className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-6 lg:px-10">
+        <div className="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-2">
+          {user.role === 'ADMIN' ? (
+            <>
+              <span>
+                Anda masuk sebagai <strong>ADMIN</strong>. Halaman ini ditujukan untuk pelanggan (
+                <strong>USER</strong>).
+              </span>
+              <Link href="/admin" className="font-semibold text-primary underline">
+                Kembali ke Panel Admin
+              </Link>
+            </>
+          ) : (
+            <span>
+              Anda masuk sebagai peran <strong>{user.role}</strong>. Silakan gunakan menu di sidebar
+              kiri yang sesuai dengan peran akun Anda.
+            </span>
+          )}
+        </div>
+      </div>
+    ) : null;
+
+    return (
+      <WorkspaceSidebarLayout
+        user={user}
+        isLoggingOut={isLoggingOut}
+        onLogout={handleLogout}
+        roleMismatchBanner={mismatchNode}
+      >
+        {children}
+      </WorkspaceSidebarLayout>
+    );
+  }
+
+  // Header seragam dengan landing page untuk halaman /login, /register, /complete-profile, atau saat sesi belum login.
+  const { header } = siteContent;
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="border-b border-border bg-card">
-        <div
-          className={`mx-auto flex ${containerMaxWidth} flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6`}
-        >
-          <div className="flex flex-wrap items-center gap-5 sm:gap-6">
-            <Link
-              href="/"
-              className="font-heading text-2xl font-semibold text-primary hover:underline"
-            >
-              Lokala
-            </Link>
+      <header className="sticky top-0 z-30 w-full border-b border-border/60 bg-background/95 shadow-sm backdrop-blur-sm">
+        <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
+          <Link
+            href={header.brandHref}
+            className="font-heading text-[28px] font-semibold leading-none text-primary no-underline hover:underline"
+          >
+            {header.brandName}
+          </Link>
 
-            {user && user.role === 'USER' && (
-              <nav
-                aria-label="Navigasi pelanggan"
-                className="flex flex-wrap items-center gap-4 text-sm font-medium text-foreground"
-              >
-                <Link
-                  href="/packages"
-                  className={
-                    pathname.startsWith('/packages')
-                      ? 'font-semibold text-primary underline underline-offset-4'
-                      : 'hover:text-primary hover:underline'
-                  }
-                >
-                  Paket Mingguan
-                </Link>
-                <Link
-                  href="/orders"
-                  className={
-                    pathname.startsWith('/orders')
-                      ? 'font-semibold text-primary underline underline-offset-4'
-                      : 'hover:text-primary hover:underline'
-                  }
-                >
-                  Pesanan Saya
-                </Link>
-                <Link
-                  href="/address"
-                  className={
-                    pathname.startsWith('/address')
-                      ? 'font-semibold text-primary underline underline-offset-4'
-                      : 'hover:text-primary hover:underline'
-                  }
-                >
-                  Alamat
-                </Link>
-              </nav>
-            )}
-
-            {user && user.role === 'ADMIN' && (
-              <nav
-                aria-label="Pintasan admin"
-                className="flex flex-wrap items-center gap-3 text-sm font-medium text-foreground"
-              >
-                <span className="rounded-pill bg-pill px-3 py-1 text-xs font-semibold text-pill-foreground">
-                  ADMIN
-                </span>
-                <Link
-                  href="/admin"
-                  className={
-                    isAdminRoute
-                      ? 'font-semibold text-primary underline underline-offset-4'
-                      : 'hover:text-primary hover:underline'
-                  }
-                >
-                  Dashboard Admin
-                </Link>
-              </nav>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 text-sm sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             {isBootstrapping ? (
-              <span className="text-muted-foreground">Memuat sesi...</span>
+              <span className="text-sm text-muted-foreground">Memuat sesi...</span>
             ) : user ? (
               <>
-                <span className="max-w-[200px] truncate text-muted-foreground sm:max-w-none">
-                  {user.email}
-                </span>
-                <button
+                <ButtonLink
+                  href={user.role === 'ADMIN' ? '/admin' : '/packages'}
+                  variant="default"
+                  size="sm"
+                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
+                >
+                  {user.role === 'ADMIN' ? 'Ke Panel Admin' : 'Ke Area Pelanggan'}
+                </ButtonLink>
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={handleLogout}
                   disabled={isLoggingOut}
-                  className="inline-flex min-h-[40px] items-center rounded-pill border-2 border-primary px-4 py-1.5 font-semibold text-primary hover:bg-pill/60 disabled:opacity-50"
+                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
                 >
                   {isLoggingOut ? 'Keluar...' : 'Keluar'}
-                </button>
+                </Button>
               </>
             ) : (
               <>
-                <Link
-                  href="/login"
-                  className="inline-flex min-h-[40px] items-center rounded-pill border-2 border-primary px-4 py-1.5 font-semibold text-primary hover:bg-pill/60"
+                <ButtonLink
+                  href={header.loginLink.href}
+                  variant="outline"
+                  size="sm"
+                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
                 >
-                  Masuk
-                </Link>
-                <Link
-                  href="/register"
-                  className="inline-flex min-h-[40px] items-center rounded-pill border-2 border-primary bg-primary px-4 py-1.5 font-semibold text-primary-foreground hover:opacity-95"
+                  {header.loginLink.label}
+                </ButtonLink>
+                <ButtonLink
+                  href={header.registerLink.href}
+                  variant="default"
+                  size="sm"
+                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
                 >
-                  Daftar
-                </Link>
+                  {header.registerLink.label}
+                </ButtonLink>
               </>
             )}
           </div>
         </div>
       </header>
 
-      {showRoleMismatchBanner && user && (
-        <div className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <div className={`mx-auto flex ${containerMaxWidth} flex-wrap items-center justify-between gap-2`}>
-            {user.role === 'ADMIN' ? (
-              <>
-                <span>
-                  Anda masuk sebagai <strong>ADMIN</strong>. Halaman ini ditujukan untuk pelanggan (
-                  <strong>USER</strong>).
-                </span>
-                <Link href="/admin" className="font-semibold text-primary underline">
-                  Buka Dashboard Admin
-                </Link>
-              </>
-            ) : (
-              <span>
-                Anda masuk sebagai peran <strong>{user.role}</strong>. Silakan gunakan halaman yang
-                sesuai dengan peran akun Anda.
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      <main className={`mx-auto w-full ${containerMaxWidth} flex-1 px-4 py-6 sm:px-6`}>
+      <main className="mx-auto w-full max-w-[1280px] flex-1 px-5 py-8 sm:px-8 lg:px-12">
         {children}
       </main>
     </div>
@@ -270,6 +235,18 @@ export function AppProviders({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (isBootstrapping || !user) return;
+    if (
+      user.role === 'USER' &&
+      user.profileCompleted === false &&
+      pathname !== '/complete-profile' &&
+      !PUBLIC_PATHS.has(pathname)
+    ) {
+      router.replace('/complete-profile');
+    }
+  }, [isBootstrapping, user, pathname, router]);
 
   const setAuthenticatedUser = useCallback((nextUser: UserResponse) => {
     setUser(nextUser);

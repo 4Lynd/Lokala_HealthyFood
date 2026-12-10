@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/page-header';
 import { useParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -368,32 +369,32 @@ export default function OrderDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <Link href="/orders" className="text-xs font-medium text-emerald-700 hover:underline">
+      <PageHeader
+        eyebrow={
+          <Link href="/orders" className="mb-1 inline-block text-xs font-medium text-emerald-700 hover:underline">
             &larr; Kembali ke Pesanan Saya
           </Link>
-          <h1 className="mt-1 text-xl font-bold text-slate-900">
-            Detail Pesanan <span className="font-mono text-base font-normal">#{order.id}</span>
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Dibuat: {formatJakartaDateTime(order.createdAt)} WIB · Periode{' '}
-            {formatJakartaDate(order.weekStart)} – {formatJakartaDate(order.weekEnd)} (WIB)
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-right shadow-sm">
-          <p className="text-xs text-slate-500">
-            Status: <strong className="text-slate-900">{formatOrderStatus(order.status)}</strong>
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Ongkir total server: <strong>{formatDeliveryFee(order.deliveryFee)}</strong>
-          </p>
-          <p className="mt-1 text-lg font-bold text-slate-900">
-            Total Tagihan: {formatRupiah(order.totalAmount)}
-          </p>
-        </div>
-      </div>
+        }
+        title={
+          <>
+            Detail Pesanan <span className="font-mono text-lg font-normal">#{order.id}</span>
+          </>
+        }
+        description={`Dibuat: ${formatJakartaDateTime(order.createdAt)} WIB · Periode ${formatJakartaDate(order.weekStart)} – ${formatJakartaDate(order.weekEnd)} (WIB)`}
+        actions={
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-right shadow-sm">
+            <p className="text-xs text-slate-500">
+              Status: <strong className="text-slate-900">{formatOrderStatus(order.status)}</strong>
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Ongkir total server: <strong>{formatDeliveryFee(order.deliveryFee)}</strong>
+            </p>
+            <p className="mt-1 text-lg font-bold text-slate-900">
+              Total Tagihan: {formatRupiah(order.totalAmount)}
+            </p>
+          </div>
+        }
+      />
 
       <OrderPaymentPanel
         order={order}

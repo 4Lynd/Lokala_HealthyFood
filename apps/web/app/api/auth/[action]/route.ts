@@ -106,7 +106,7 @@ export async function POST(
   const apiBase = getApiBaseUrl();
   const upstreamHeaders = buildUpstreamHeaders(request);
 
-  if (action === 'login' || action === 'register') {
+  if (action === 'login' || action === 'register' || action === 'google') {
     let rawBody: unknown;
     try {
       rawBody = await request.json();
@@ -117,9 +117,10 @@ export async function POST(
       );
     }
 
+    const upstreamPath = action === 'google' ? '/api/v1/auth/google' : `/api/v1/${action}`;
     let upstreamRes: Response;
     try {
-      upstreamRes = await fetch(`${apiBase}/api/v1/${action}`, {
+      upstreamRes = await fetch(`${apiBase}${upstreamPath}`, {
         method: 'POST',
         headers: upstreamHeaders,
         body: JSON.stringify(rawBody),

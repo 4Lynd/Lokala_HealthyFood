@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/page-header';
 import { useParams, useRouter } from 'next/navigation';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -261,17 +262,15 @@ export default function PackageDetailCheckoutPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <Link href="/packages" className="text-xs font-medium text-emerald-700 hover:underline">
+      <PageHeader
+        eyebrow={
+          <Link href="/packages" className="mb-1 inline-block text-xs font-medium text-emerald-700 hover:underline">
             &larr; Kembali ke daftar paket
           </Link>
-          <h1 className="mt-1 text-xl font-bold text-slate-900">{pkg.name}</h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Periode: {formatJakartaDate(pkg.weekStart)} – {formatJakartaDate(pkg.weekEnd)} (WIB)
-          </p>
-        </div>
-      </div>
+        }
+        title={pkg.name}
+        description={`Periode: ${formatJakartaDate(pkg.weekStart)} – ${formatJakartaDate(pkg.weekEnd)} (WIB)`}
+      />
 
       {classifiedError && (
         <div

@@ -2,6 +2,7 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import { z } from 'zod';
 import {
   UserResponseSchema,
+  type AuthGoogleInput,
   type AuthLoginInput,
   type AuthRegisterInput,
   type UserResponse,
@@ -178,11 +179,13 @@ async function extractBffError(res: Response): Promise<{ code: string; message: 
   };
 }
 
-export async function bffLogin(
-  input: AuthLoginInput,
+async function callBffAuthEndpoint(
+  action: 'login' | 'register' | 'google',
+  input: unknown,
+  invalidMsg: string,
 ): Promise<BffResult<{ user: UserResponse; accessTokenExpiresIn: number }>> {
   const fetchFn = getFetch();
-  const res = await fetchFn('/api/auth/login', {
+  const res = await fetchFn(`/api/auth/${action}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
@@ -200,7 +203,7 @@ export async function bffLogin(
       ok: false,
       status: 502,
       code: 'INTERNAL_ERROR',
-      message: 'Respons login tidak valid',
+      message: invalidMsg,
     };
   }
 
@@ -215,41 +218,30 @@ export async function bffLogin(
   };
 }
 
+export function getPostAuthRedirectPath(user: UserResponse): string {
+  if (user.role === 'ADMIN') return '/admin';
+  if (user.role !== 'USER') return '/packages';
+  if (!user.profileCompleted) return '/complete-profile';
+  if (!user.hasAddress) return '/address';
+  return '/packages';
+}
+
+export async function bffLogin(
+  input: AuthLoginInput,
+): Promise<BffResult<{ user: UserResponse; accessTokenExpiresIn: number }>> {
+  return callBffAuthEndpoint('login', input, 'Respons login tidak valid');
+}
+
 export async function bffRegister(
   input: AuthRegisterInput,
 ): Promise<BffResult<{ user: UserResponse; accessTokenExpiresIn: number }>> {
-  const fetchFn = getFetch();
-  const res = await fetchFn('/api/auth/register', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
+  return callBffAuthEndpoint('register', input, 'Respons registrasi tidak valid');
+}
 
-  if (!res.ok) {
-    const err = await extractBffError(res);
-    return { ok: false, status: res.status, code: err.code, message: err.message };
-  }
-
-  const parsed = BffAuthPayloadSchema.safeParse(await res.json());
-  if (!parsed.success) {
-    return {
-      ok: false,
-      status: 502,
-      code: 'INTERNAL_ERROR',
-      message: 'Respons registrasi tidak valid',
-    };
-  }
-
-  currentAccessToken = parsed.data.accessToken;
-  return {
-    ok: true,
-    status: res.status,
-    data: {
-      user: parsed.data.user,
-      accessTokenExpiresIn: parsed.data.accessTokenExpiresIn,
-    },
-  };
+export async function bffGoogleAuth(
+  input: AuthGoogleInput,
+): Promise<BffResult<{ user: UserResponse; accessTokenExpiresIn: number }>> {
+  return callBffAuthEndpoint('google', input, 'Respons autentikasi Google tidak valid');
 }
 
 export async function bffLogout(): Promise<void> {

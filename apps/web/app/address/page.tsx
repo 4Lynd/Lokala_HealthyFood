@@ -17,6 +17,7 @@ import {
   type Coordinates,
 } from '@/components/google-map-picker';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { apiClient } from '@/lib/api-client';
 import { extractApiError } from '@/lib/format';
 import { useAuth } from '../providers';
@@ -173,20 +174,18 @@ export default function AddressPage() {
     : null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold text-primary sm:text-3xl">
-            Alamat & Titik Pengantaran
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Pastikan titik pin di Google Maps dan catatan patokan rumah sesuai agar kurir tiba tepat lokasi.
-          </p>
-        </div>
-        <ButtonLink href="/packages" variant="outline" size="sm">
-          Ke Paket Mingguan
-        </ButtonLink>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Alamat & Titik Pengantaran"
+        description="Pastikan titik pin di Google Maps dan catatan patokan rumah sesuai agar kurir tiba tepat lokasi."
+        actions={
+          <ButtonLink href="/packages" variant="outline" size="sm">
+            Ke Paket Mingguan
+          </ButtonLink>
+        }
+      />
+
+      <div className="mx-auto max-w-2xl space-y-6">
 
       {addressQuery.isLoading && (
         <div className="rounded-card border border-border bg-card p-4 text-sm text-muted-foreground">
@@ -375,6 +374,7 @@ export default function AddressPage() {
           </Button>
         </div>
       </form>
+      </div>
     </div>
   );
 }

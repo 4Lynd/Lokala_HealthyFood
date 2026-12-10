@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { PageHeader } from '@/components/page-header';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -58,20 +59,18 @@ export default function PackagesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Paket Mingguan Tersedia</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Pilih paket untuk menentukan hari (Senin–Sabtu), sesi makan siang/malam, dan jumlah box.
-          </p>
-        </div>
-        <Link
-          href="/address"
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Cek Alamat Saya
-        </Link>
-      </div>
+      <PageHeader
+        title="Paket Mingguan Tersedia"
+        description="Pilih paket untuk menentukan hari (Senin–Sabtu), sesi makan siang/malam, dan jumlah box."
+        actions={
+          <Link
+            href="/address"
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Cek Alamat Saya
+          </Link>
+        }
+      />
 
       {packagesQuery.isLoading && (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">

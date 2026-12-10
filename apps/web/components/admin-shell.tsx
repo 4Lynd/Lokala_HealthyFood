@@ -1,38 +1,21 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useAuth } from '../app/providers';
 import { ButtonLink } from './ui/button';
 import { Badge, Card, CardDescription, CardTitle } from './ui/card';
+import {
+  ADMIN_SIDEBAR_ITEMS,
+  isSidebarNavActive,
+  type SidebarNavItem,
+} from './workspace-sidebar';
 
-export interface AdminNavItem {
-  href: string;
-  label: string;
-  exact?: boolean;
-}
-
-export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  { href: '/admin', label: 'Ringkasan', exact: true },
-  { href: '/admin/settings', label: 'Dapur, Ongkir & Jadwal' },
-  { href: '/admin/packages', label: 'Paket & Menu' },
-  { href: '/admin/orders', label: 'Semua Pesanan' },
-  { href: '/admin/assignments', label: 'Penugasan Kurir' },
-  { href: '/admin/refunds', label: 'Kelola Refund' },
-  { href: '/admin/users', label: 'Akun & Audit Log' },
-];
-
-export function isAdminNavActive(pathname: string, item: AdminNavItem): boolean {
-  if (item.exact) {
-    return pathname === item.href;
-  }
-  return pathname === item.href || pathname.startsWith(`${item.href}/`);
-}
+export type AdminNavItem = SidebarNavItem;
+export const ADMIN_NAV_ITEMS: SidebarNavItem[] = ADMIN_SIDEBAR_ITEMS;
+export const isAdminNavActive = isSidebarNavActive;
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const { user, isBootstrapping } = useAuth();
-  const pathname = usePathname();
 
   if (isBootstrapping) {
     return (
@@ -96,49 +79,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  return (
-    <div className="space-y-6 sm:space-y-8">
-      <section className="rounded-card border border-border bg-muted p-5 sm:p-7">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1.5">
-              <Badge tone="pill">Panel Operasional Lokala · Surakarta</Badge>
-              <p className="text-sm text-muted-foreground">
-                Kelola lokasi dapur, tarif ongkir di atas radius gratis, jadwal sesi masak &amp;
-                antar, paket mingguan, pesanan, kurir, refund, dan akun.
-              </p>
-            </div>
-            <ButtonLink href="/" variant="outline" size="sm">
-              Lihat Halaman Publik
-            </ButtonLink>
-          </div>
-
-          <nav
-            aria-label="Menu modul dashboard admin"
-            className="flex flex-wrap gap-2 border-t border-border pt-4"
-          >
-            {ADMIN_NAV_ITEMS.map((item) => {
-              const active = isAdminNavActive(pathname, item);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? 'page' : undefined}
-                  className={
-                    active
-                      ? 'inline-flex min-h-[44px] items-center rounded-pill border-2 border-primary bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground no-underline'
-                      : 'inline-flex min-h-[44px] items-center rounded-pill border-2 border-primary bg-card px-4 py-2 text-sm font-semibold text-primary no-underline hover:bg-pill/70'
-                  }
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-      </section>
-
-      <div>{children}</div>
-    </div>
-  );
+  // Navigasi modul kini terpusat di WorkspaceSidebarLayout (kiri di desktop, drawer di ponsel).
+  return <>{children}</>;
 }

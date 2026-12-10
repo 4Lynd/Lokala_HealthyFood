@@ -3,13 +3,16 @@ import { createRoute, z } from '@hono/zod-openapi';
 import {
   AuthRegisterSchema,
   AuthLoginSchema,
+  AuthGoogleSchema,
   AuthRefreshSchema,
   AuthLogoutSchema,
+  UserProfileUpdateSchema,
   TokenResponseSchema,
   UserResponseSchema,
 } from '@lokala/shared';
 import { hashPassword, verifyPassword, signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib/auth';
 import { db } from '../../lib/db';
+import { getGoogleOAuthVerifier } from '../../lib/google-oauth';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 import { rateLimit, loginKeyGenerator } from '../../lib/rate-limit';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
@@ -35,6 +38,66 @@ export const AdminCheckResponseSchema = z.object({
     isActive: z.boolean(),
   }),
 });
+
+const userSelectWithAddressCount = {
+  id: true,
+  email: true,
+  role: true,
+  isActive: true,
+  createdAt: true,
+  name: true,
+  birthDate: true,
+  gender: true,
+  phone: true,
+  _count: { select: { addresses: true } },
+} as const;
+
+type SelectedUserWithAddressCount = {
+  id: string;
+  email: string;
+  role: 'ADMIN' | 'CHEF' | 'COURIER' | 'USER';
+  isActive: boolean;
+  createdAt: Date;
+  name: string | null;
+  birthDate: Date | null;
+  gender: 'MALE' | 'FEMALE' | null;
+  phone: string | null;
+  _count: { addresses: number };
+};
+
+function serializeUserResponse(user: SelectedUserWithAddressCount) {
+  const profileCompleted = Boolean(
+    user.name && user.birthDate && user.gender && user.phone,
+  );
+  return UserResponseSchema.parse({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
+    createdAt: user.createdAt.toISOString(),
+    name: user.name,
+    birthDate: user.birthDate ? user.birthDate.toISOString().slice(0, 10) : null,
+    gender: user.gender,
+    phone: user.phone,
+    profileCompleted,
+    hasAddress: user._count.addresses > 0,
+  });
+}
+
+async function issueSessionTokens(user: { id: string; email: string; role: string }) {
+  const { token: accessToken, expiresIn } = await signAccessToken({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+  });
+  const { token: refreshToken, jti } = await issueRefreshToken({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+  });
+  await enforceMaxActiveSessions(user.id, jti);
+  return { accessToken, refreshToken, accessTokenExpiresIn: expiresIn };
+}
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
@@ -79,26 +142,15 @@ app.openapi(registerRoute, async (c) => {
   const passwordHash = await hashPassword(input.password);
   const user = await db.user.create({
     data: { email: input.email, passwordHash, role: 'USER' },
-    select: { id: true, email: true, role: true, isActive: true, createdAt: true },
+    select: userSelectWithAddressCount,
   });
 
-  const { token: accessToken, expiresIn } = await signAccessToken({
-    id: user.id,
-    email: user.email,
-    role: user.role,
-  });
-  const { token: refreshToken } = await issueRefreshToken({
-    id: user.id,
-    email: user.email,
-    role: user.role,
-  });
+  const tokens = await issueSessionTokens(user);
 
   return c.json(
     {
-      user: UserResponseSchema.parse({ ...user, createdAt: user.createdAt.toISOString() }),
-      accessToken,
-      refreshToken,
-      accessTokenExpiresIn: expiresIn,
+      user: serializeUserResponse(user),
+      ...tokens,
     },
     201,
   );
@@ -139,8 +191,11 @@ const loginRoute = createRoute({
 app.openapi(loginRoute, async (c) => {
   const input = c.req.valid('json');
 
-  const user = await db.user.findUnique({ where: { email: input.email } });
-  if (!user || !(await verifyPassword(user.passwordHash, input.password))) {
+  const user = await db.user.findUnique({
+    where: { email: input.email },
+    select: { ...userSelectWithAddressCount, passwordHash: true },
+  });
+  if (!user || !user.passwordHash || !(await verifyPassword(user.passwordHash, input.password))) {
     return c.json(
       { error: { code: 'UNAUTHORIZED', message: 'Email atau password salah' } },
       401,
@@ -153,24 +208,136 @@ app.openapi(loginRoute, async (c) => {
     );
   }
 
-  const { token: accessToken, expiresIn } = await signAccessToken({
-    id: user.id,
-    email: user.email,
-    role: user.role,
-  });
-  const { token: refreshToken, jti } = await issueRefreshToken({
-    id: user.id,
-    email: user.email,
-    role: user.role,
-  });
-  await enforceMaxActiveSessions(user.id, jti);
+  const tokens = await issueSessionTokens(user);
 
   return c.json(
     {
-      user: UserResponseSchema.parse({ ...user, createdAt: user.createdAt.toISOString() }),
-      accessToken,
-      refreshToken,
-      accessTokenExpiresIn: expiresIn,
+      user: serializeUserResponse(user),
+      ...tokens,
+    },
+    200,
+  );
+});
+
+const googleAuthRoute = createRoute({
+  method: 'post',
+  path: '/auth/google',
+  tags: ['Auth'],
+  summary: 'Masuk atau daftar pelanggan menggunakan Google OAuth ID Token',
+  middleware: [rateLimit({ windowMs: 60_000, max: 15 })] as const,
+  request: {
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: AuthGoogleSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Autentikasi Google berhasil',
+      content: {
+        'application/json': {
+          schema: AuthTokenWithUserResponseSchema,
+        },
+      },
+    },
+    400: jsonErrorResponse('Input tidak valid'),
+    401: jsonErrorResponse('Token Google tidak valid atau akun tidak aktif'),
+    403: jsonErrorResponse('Akun operasional harus masuk dengan email dan password'),
+    429: jsonErrorResponse('Terlalu banyak percobaan login'),
+  },
+});
+
+// ---- POST /auth/google (publik, khusus role USER) ----
+app.openapi(googleAuthRoute, async (c) => {
+  const input = c.req.valid('json');
+  const identity = await getGoogleOAuthVerifier().verifyIdToken(input.idToken);
+  if (!identity || !identity.emailVerified) {
+    return c.json(
+      {
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Token Google tidak valid atau email belum terverifikasi',
+        },
+      },
+      401,
+    );
+  }
+
+  let user = await db.user.findUnique({
+    where: { googleId: identity.sub },
+    select: userSelectWithAddressCount,
+  });
+
+  if (!user) {
+    const byEmail = await db.user.findUnique({
+      where: { email: identity.email },
+      select: userSelectWithAddressCount,
+    });
+
+    if (byEmail) {
+      if (byEmail.role !== 'USER') {
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Akun operasional harus masuk menggunakan email dan password',
+            },
+          },
+          403,
+        );
+      }
+      // Auto-link existing USER account by verified Google email.
+      user = await db.user.update({
+        where: { id: byEmail.id },
+        data: {
+          googleId: identity.sub,
+          ...(byEmail.name === null && identity.name ? { name: identity.name } : {}),
+        },
+        select: userSelectWithAddressCount,
+      });
+    } else {
+      user = await db.user.create({
+        data: {
+          email: identity.email,
+          googleId: identity.sub,
+          name: identity.name,
+          role: 'USER',
+          isActive: true,
+        },
+        select: userSelectWithAddressCount,
+      });
+    }
+  }
+
+  if (user.role !== 'USER') {
+    return c.json(
+      {
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Akun operasional harus masuk menggunakan email dan password',
+        },
+      },
+      403,
+    );
+  }
+
+  if (!user.isActive) {
+    return c.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Akun tidak aktif' } },
+      401,
+    );
+  }
+
+  const tokens = await issueSessionTokens(user);
+
+  return c.json(
+    {
+      user: serializeUserResponse(user),
+      ...tokens,
     },
     200,
   );
@@ -389,7 +556,7 @@ app.openapi(meRoute, async (c) => {
   const { id } = c.get('user');
   const user = await db.user.findUnique({
     where: { id },
-    select: { id: true, email: true, role: true, isActive: true, createdAt: true },
+    select: userSelectWithAddressCount,
   });
   if (!user) {
     return c.json(
@@ -397,10 +564,56 @@ app.openapi(meRoute, async (c) => {
       401,
     );
   }
-  return c.json(
-    UserResponseSchema.parse({ ...user, createdAt: user.createdAt.toISOString() }),
-    200,
-  );
+  return c.json(serializeUserResponse(user), 200);
+});
+
+const updateProfileRoute = createRoute({
+  method: 'patch',
+  path: '/me/profile',
+  tags: ['Auth'],
+  summary: 'Lengkapi atau perbarui data diri pelanggan',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('USER')] as const,
+  request: {
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: UserProfileUpdateSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Profil pelanggan berhasil diperbarui',
+      content: {
+        'application/json': {
+          schema: UserResponseSchema,
+        },
+      },
+    },
+    400: jsonErrorResponse('Input tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+  },
+});
+
+// ---- PATCH /me/profile (USER: simpan data diri wajib) ----
+app.openapi(updateProfileRoute, async (c) => {
+  const { id } = c.get('user');
+  const input = c.req.valid('json');
+  const user = await db.user.update({
+    where: { id },
+    data: {
+      name: input.name,
+      birthDate: new Date(`${input.birthDate}T00:00:00.000Z`),
+      gender: input.gender,
+      phone: input.phone,
+    },
+    select: userSelectWithAddressCount,
+  });
+  return c.json(serializeUserResponse(user), 200);
 });
 
 const adminCheckRoute = createRoute({

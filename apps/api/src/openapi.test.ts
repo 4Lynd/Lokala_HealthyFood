@@ -186,7 +186,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     await db.$disconnect();
   });
 
-  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 42 operasi', async () => {
+  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 44 operasi', async () => {
     const res = await rawRequest('GET', '/openapi.json');
     expect(res.status).toBe(200);
     expect(res.contentType).toContain('application/json');
@@ -203,9 +203,11 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/health': ['get'],
       '/api/v1/register': ['post'],
       '/api/v1/login': ['post'],
+      '/api/v1/auth/google': ['post'],
       '/api/v1/refresh': ['post'],
       '/api/v1/logout': ['post'],
       '/api/v1/me': ['get'],
+      '/api/v1/me/profile': ['patch'],
       '/api/v1/admin-check': ['get'],
       '/api/v1/packages': ['get'],
       '/api/v1/admin/packages': ['get', 'post'],
@@ -246,7 +248,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(42);
+    expect(operationCount).toBe(44);
 
     const invoiceSchema =
       doc.paths['/api/v1/orders/{id}/invoice']?.get?.responses?.['200']?.content?.[

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardFooter, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
 import { extractApiError, formatRupiah, todayJakartaDateString } from '@/lib/format';
@@ -81,51 +82,46 @@ export default function AdminOverviewPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-            Ringkasan &amp; Laporan Operasional
-          </h1>
-          <p className="mt-1.5 text-base text-muted-foreground">
-            Ikhtisar pendapatan, pesanan, antrean produksi/antar per sesi (WIB), dan kesiapan sistem.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div>
-            <label
-              htmlFor="overview-date"
-              className="block text-xs font-semibold text-foreground"
+      <PageHeader
+        title="Ringkasan & Laporan Operasional"
+        description="Ikhtisar pendapatan, pesanan, antrean produksi/antar per sesi (WIB), dan kesiapan sistem."
+        actions={
+          <>
+            <div>
+              <label
+                htmlFor="overview-date"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Tanggal Produksi &amp; Antar (WIB)
+              </label>
+              <input
+                id="overview-date"
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value || todayWib)}
+                className="mt-1 min-h-[44px] rounded-xl border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSelectedDate(todayWib)}
             >
-              Tanggal Produksi &amp; Antar (WIB)
-            </label>
-            <input
-              id="overview-date"
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value || todayWib)}
-              className="mt-1 min-h-[44px] rounded-xl border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground"
-            />
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setSelectedDate(todayWib)}
-          >
-            Hari Ini (WIB)
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void overviewQuery.refetch()}
-            disabled={overviewQuery.isFetching}
-          >
-            {overviewQuery.isFetching ? 'Memuat...' : 'Segarkan'}
-          </Button>
-        </div>
-      </div>
+              Hari Ini (WIB)
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void overviewQuery.refetch()}
+              disabled={overviewQuery.isFetching}
+            >
+              {overviewQuery.isFetching ? 'Memuat...' : 'Segarkan'}
+            </Button>
+          </>
+        }
+      />
 
       {overviewQuery.isLoading && (
         <Card className="border border-border">

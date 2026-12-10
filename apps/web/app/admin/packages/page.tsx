@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { jakartaDateTimeToUtc, orderDayDateString, type MealSlot } from '@lokala/shared';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient, type paths } from '@/lib/api-client';
 import {
@@ -499,25 +500,19 @@ export default function AdminPackagesPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-            Paket &amp; Menu Mingguan
-          </h1>
-          <p className="mt-1.5 max-w-3xl text-base text-muted-foreground">
-            Susun paket langganan Senin–Sabtu (2 sesi per hari: Makan Siang &amp; Makan Malam),
-            tetapkan harga dasar sesi beserta rincian item per box, dan atur status publikasi.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          variant={showCreateForm ? 'outline' : 'default'}
-          onClick={() => setShowCreateForm((prev) => !prev)}
-        >
-          {showCreateForm ? 'Tutup Form Paket Baru' : '+ Buat Paket Mingguan'}
-        </Button>
-      </div>
+      <PageHeader
+        title="Paket & Menu Mingguan"
+        description="Susun paket langganan Senin–Sabtu (2 sesi per hari: Makan Siang & Makan Malam), tetapkan harga dasar sesi beserta rincian item per box, dan atur status publikasi."
+        actions={
+          <Button
+            type="button"
+            variant={showCreateForm ? 'outline' : 'default'}
+            onClick={() => setShowCreateForm((prev) => !prev)}
+          >
+            {showCreateForm ? 'Tutup Form Paket Baru' : '+ Buat Paket Mingguan'}
+          </Button>
+        }
+      />
 
       {bannerMessage && (
         <div className="rounded-2xl border border-primary/30 bg-pill px-4 py-3 text-sm font-medium text-pill-foreground">

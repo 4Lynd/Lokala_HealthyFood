@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MealSlot } from '@lokala/shared';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -128,22 +129,21 @@ export default function AdminAssignmentsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-            Penugasan Kurir &amp; Pengelompokan Otomatis
-          </h1>
-          <p className="mt-1.5 max-w-3xl text-base text-muted-foreground">
+      <PageHeader
+        title="Penugasan Kurir & Pengelompokan Otomatis"
+        description={
+          <>
             Kelompokkan pesanan berstatus <strong>PAID</strong> ke kurir aktif berdasarkan jarak dari
             lokasi dapur dan kapasitas per jadwal (tanggal + sesi), atau pindahkan kurir secara
             manual.
-          </p>
-        </div>
-
-        <ButtonLink href="/admin/users" variant="outline" size="sm">
-          Kelola Akun Kurir ({activeCouriers.length} aktif)
-        </ButtonLink>
-      </div>
+          </>
+        }
+        actions={
+          <ButtonLink href="/admin/users" variant="outline" size="sm">
+            Kelola Akun Kurir ({activeCouriers.length} aktif)
+          </ButtonLink>
+        }
+      />
 
       {/* Kontrol Tanggal, Sesi, dan Tombol Generate Otomatis */}
       <Card className="border border-border bg-muted/60">

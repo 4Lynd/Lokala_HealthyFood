@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN_NAV_ITEMS, isAdminNavActive } from '../components/admin-shell';
 import {
+  getSidebarItemsForRole,
+  isSidebarNavActive,
+  USER_SIDEBAR_ITEMS,
+} from '../components/workspace-sidebar';
+import {
   apiClient,
   configureApiClientForTest,
   resetApiClientStateForTest,
@@ -26,26 +31,39 @@ describe('Web ADMIN navigation, WIB helpers, and typed OpenAPI client flows', ()
     vi.restoreAllMocks();
   });
 
-  it('memetakan 7 modul navigasi admin dan menentukan status aktif secara akurat', () => {
+  it('memetakan sidebar navigasi untuk peran ADMIN dan USER beserta status aktif sub-halaman', () => {
     expect(ADMIN_NAV_ITEMS.map((i) => i.href)).toEqual([
       '/admin',
-      '/admin/settings',
-      '/admin/packages',
       '/admin/orders',
       '/admin/assignments',
       '/admin/refunds',
+      '/admin/packages',
+      '/admin/settings',
       '/admin/users',
     ]);
+    expect(USER_SIDEBAR_ITEMS.map((i) => i.href)).toEqual([
+      '/packages',
+      '/orders',
+      '/address',
+    ]);
+    expect(getSidebarItemsForRole('ADMIN')).toEqual(ADMIN_NAV_ITEMS);
+    expect(getSidebarItemsForRole('USER')).toEqual(USER_SIDEBAR_ITEMS);
 
-    const overviewItem = ADMIN_NAV_ITEMS[0];
-    const settingsItem = ADMIN_NAV_ITEMS[1];
-    if (!overviewItem || !settingsItem) {
-      throw new Error('Item navigasi admin tidak lengkap');
+    const overviewItem = ADMIN_NAV_ITEMS.find((i) => i.href === '/admin');
+    const settingsItem = ADMIN_NAV_ITEMS.find((i) => i.href === '/admin/settings');
+    const userPackagesItem = USER_SIDEBAR_ITEMS.find((i) => i.href === '/packages');
+    const userOrdersItem = USER_SIDEBAR_ITEMS.find((i) => i.href === '/orders');
+    if (!overviewItem || !settingsItem || !userPackagesItem || !userOrdersItem) {
+      throw new Error('Item navigasi sidebar tidak lengkap');
     }
 
     expect(isAdminNavActive('/admin', overviewItem)).toBe(true);
     expect(isAdminNavActive('/admin/settings', overviewItem)).toBe(false);
     expect(isAdminNavActive('/admin/settings', settingsItem)).toBe(true);
+
+    expect(isSidebarNavActive('/packages/seed-weekly-package-001', userPackagesItem)).toBe(true);
+    expect(isSidebarNavActive('/orders/ord-123', userOrdersItem)).toBe(true);
+    expect(isSidebarNavActive('/address', userOrdersItem)).toBe(false);
   });
 
   it('menghitung tanggal hari ini dalam zona WIB lintas tengah malam UTC dan memformat label admin', () => {

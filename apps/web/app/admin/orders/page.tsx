@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { AdminOrderItem } from '@lokala/shared';
 import { buildGoogleMapsExternalUrl } from '@/components/google-map-picker';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -110,15 +111,10 @@ export default function AdminOrdersPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-          Semua Pesanan Pelanggan
-        </h1>
-        <p className="mt-1.5 max-w-3xl text-base text-muted-foreground">
-          Pantau pesanan lintas pelanggan, cek jarak lurus alamat dari lokasi dapur, rincian sesi
-          Makan Siang &amp; Malam, kurir yang bertugas, serta unduh PDF nota pembayaran.
-        </p>
-      </div>
+      <PageHeader
+        title="Semua Pesanan Pelanggan"
+        description="Pantau pesanan lintas pelanggan, cek jarak lurus alamat dari lokasi dapur, rincian sesi Makan Siang & Malam, kurir yang bertugas, serta unduh PDF nota pembayaran."
+      />
 
       {/* Filter Bar */}
       <Card className="border border-border bg-muted/60">

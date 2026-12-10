@@ -243,4 +243,28 @@ describe('Google Maps coordinate parser & konten landing Surakarta', () => {
     expect(siteContent.todayMenu.dishes).toHaveLength(2);
     expect(siteContent.todayMenu.weeklyDays).toHaveLength(6);
   });
+
+  it('menentukan redirect pasca-login Google OAuth sesuai kelengkapan profil & alamat', async () => {
+    const { getPostAuthRedirectPath } = await import('./api-client');
+    const baseUser = {
+      id: 'u1',
+      email: 'user@gmail.com',
+      role: 'USER' as const,
+      isActive: true,
+      createdAt: '2026-12-10T00:00:00.000Z',
+    };
+
+    expect(
+      getPostAuthRedirectPath({ ...baseUser, profileCompleted: false, hasAddress: false }),
+    ).toBe('/complete-profile');
+    expect(
+      getPostAuthRedirectPath({ ...baseUser, profileCompleted: true, hasAddress: false }),
+    ).toBe('/address');
+    expect(
+      getPostAuthRedirectPath({ ...baseUser, profileCompleted: true, hasAddress: true }),
+    ).toBe('/packages');
+    expect(
+      getPostAuthRedirectPath({ ...baseUser, role: 'ADMIN', profileCompleted: false }),
+    ).toBe('/admin');
+  });
 });

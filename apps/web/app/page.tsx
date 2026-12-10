@@ -34,32 +34,34 @@ export default function HomePage() {
         {header.skipToContentLabel}
       </a>
 
-      <header className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8 lg:px-12">
-        <Link
-          href={header.brandHref}
-          className="font-heading text-[28px] font-semibold leading-none text-primary hover:underline"
-        >
-          {header.brandName}
-        </Link>
+      <header className="sticky top-0 z-30 w-full border-b border-border/60 bg-background/95 shadow-sm backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
+          <Link
+            href={header.brandHref}
+            className="font-heading text-[28px] font-semibold leading-none text-primary hover:underline"
+          >
+            {header.brandName}
+          </Link>
 
-        <nav
-          aria-label={header.navAriaLabel}
-          className="order-3 flex w-full flex-wrap items-center gap-x-6 gap-y-2 border-t border-border pt-3 text-[15px] font-medium text-foreground md:order-2 md:w-auto md:border-t-0 md:pt-0 lg:gap-x-7"
-        >
-          {header.navItems.map((item) => (
-            <a key={item.href} href={item.href} className="py-1 hover:text-primary hover:underline">
-              {item.label}
-            </a>
-          ))}
-        </nav>
+          {/*<nav
+            aria-label={header.navAriaLabel}
+            className="order-3 flex w-full flex-wrap items-center gap-x-6 gap-y-2 border-t border-border pt-3 text-[15px] font-medium text-foreground md:order-2 md:w-auto md:border-t-0 md:pt-0 lg:gap-x-7"
+          >
+            {header.navItems.map((item) => (
+              <a key={item.href} href={item.href} className="py-1 hover:text-primary hover:underline">
+                {item.label}
+              </a>
+            ))}
+          </nav>*/}
 
-        <div className="order-2 flex items-center gap-2.5 sm:gap-3 md:order-3">
-          <ButtonLink href={header.loginLink.href} variant="outline" size="sm" className="sm:min-h-[48px] sm:px-6 sm:text-base">
-            {header.loginLink.label}
-          </ButtonLink>
-          <ButtonLink href={header.registerLink.href} variant="default" size="sm" className="sm:min-h-[48px] sm:px-6 sm:text-base">
-            {header.registerLink.label}
-          </ButtonLink>
+          <div className="order-2 flex items-center gap-2.5 sm:gap-3 md:order-3">
+            <ButtonLink href={header.loginLink.href} variant="outline" size="sm" className="sm:min-h-[48px] sm:px-6 sm:text-base">
+              {header.loginLink.label}
+            </ButtonLink>
+            <ButtonLink href={header.registerLink.href} variant="default" size="sm" className="sm:min-h-[48px] sm:px-6 sm:text-base">
+              {header.registerLink.label}
+            </ButtonLink>
+          </div>
         </div>
       </header>
 

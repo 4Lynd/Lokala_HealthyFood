@@ -1,3 +1,12 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+// Load monorepo root .env so Next.js BFF routes and public env vars share the root config.
+const rootEnvPath = resolve(process.cwd(), '../../.env');
+if (existsSync(rootEnvPath) && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile(rootEnvPath);
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,

@@ -11,6 +11,7 @@ import {
 } from '@lokala/shared';
 import { useAuth } from '@/app/providers';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
 import { extractApiError, formatJakartaDateTime, formatUserRole } from '@/lib/format';
@@ -196,38 +197,32 @@ export default function AdminUsersAndAuditPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold text-primary sm:text-4xl">
-            Manajemen Akun &amp; Audit Log
-          </h1>
-          <p className="mt-1.5 max-w-3xl text-base text-muted-foreground">
-            Kelola akun seluruh peran (Admin, Chef, Kurir, Pelanggan), reset password dengan
-            pencabutan sesi otomatis, serta pantau jejak audit perubahan sistem.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih tampilan">
-          <Button
-            type="button"
-            variant={activeTab === 'users' ? 'default' : 'outline'}
-            size="sm"
-            aria-pressed={activeTab === 'users'}
-            onClick={() => setActiveTab('users')}
-          >
-            Kelola Akun Pengguna
-          </Button>
-          <Button
-            type="button"
-            variant={activeTab === 'audit' ? 'default' : 'outline'}
-            size="sm"
-            aria-pressed={activeTab === 'audit'}
-            onClick={() => setActiveTab('audit')}
-          >
-            Riwayat Audit Log
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Manajemen Akun & Audit Log"
+        description="Kelola akun seluruh peran (Admin, Chef, Kurir, Pelanggan), reset password dengan pencabutan sesi otomatis, serta pantau jejak audit perubahan sistem."
+        actions={
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih tampilan">
+            <Button
+              type="button"
+              variant={activeTab === 'users' ? 'default' : 'outline'}
+              size="sm"
+              aria-pressed={activeTab === 'users'}
+              onClick={() => setActiveTab('users')}
+            >
+              Kelola Akun Pengguna
+            </Button>
+            <Button
+              type="button"
+              variant={activeTab === 'audit' ? 'default' : 'outline'}
+              size="sm"
+              aria-pressed={activeTab === 'audit'}
+              onClick={() => setActiveTab('audit')}
+            >
+              Riwayat Audit Log
+            </Button>
+          </div>
+        }
+      />
 
       {bannerMessage && (
         <div className="rounded-2xl border border-primary/30 bg-pill px-4 py-3 text-sm font-medium text-pill-foreground">
