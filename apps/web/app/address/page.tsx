@@ -185,7 +185,7 @@ export default function AddressPage() {
         }
       />
 
-      <div className="mx-auto max-w-2xl space-y-6">
+      <div className="w-full space-y-6">
 
       {addressQuery.isLoading && (
         <div className="rounded-card border border-border bg-card p-4 text-sm text-muted-foreground">

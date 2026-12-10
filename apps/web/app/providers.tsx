@@ -73,7 +73,7 @@ function AppShell({ children }: { children: ReactNode }) {
 
     const mismatchNode = showRoleMismatchBanner ? (
       <div className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-6 lg:px-10">
-        <div className="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           {user.role === 'ADMIN' ? (
             <>
               <span>
@@ -111,7 +111,7 @@ function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="sticky top-0 z-30 w-full border-b border-border/60 bg-background/95 shadow-sm backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
+        <div className="flex w-full flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
           <Link
             href={header.brandHref}
             className="font-heading text-[28px] font-semibold leading-none text-primary no-underline hover:underline"
@@ -167,7 +167,7 @@ function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1280px] flex-1 px-5 py-8 sm:px-8 lg:px-12">
+      <main className="w-full flex-1 px-5 py-8 sm:px-8 lg:px-12">
         {children}
       </main>
     </div>

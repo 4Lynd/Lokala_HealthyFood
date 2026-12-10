@@ -9,7 +9,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, eyebrow, actions }: PageHeaderProps) {
   return (
-    <header className="sticky top-[67px] z-20 -mx-4 -mt-6 mb-6 border-b border-border/60 bg-background/95 px-4 py-4 shadow-sm backdrop-blur-sm sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-10 lg:-mt-8 lg:mb-8 lg:px-10 lg:py-5">
+    <header className="sticky top-[67px] z-20 -mx-4 -mt-6 mb-6 border-b border-border/60 bg-background/95 px-4 py-4 shadow-sm backdrop-blur-sm sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:-mt-8 lg:mb-8 lg:px-8 lg:py-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0">
           {eyebrow}

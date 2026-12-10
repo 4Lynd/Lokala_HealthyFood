@@ -35,7 +35,7 @@ export default function HomePage() {
       </a>
 
       <header className="sticky top-0 z-30 w-full border-b border-border/60 bg-background/95 shadow-sm backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
+        <div className="flex w-full flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
           <Link
             href={header.brandHref}
             className="font-heading text-[28px] font-semibold leading-none text-primary hover:underline"
@@ -67,7 +67,7 @@ export default function HomePage() {
 
       <main id="konten-utama">
         {/* Hero */}
-        <section className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-10 px-5 pb-16 pt-8 sm:px-8 md:pt-12 lg:grid-cols-12 lg:gap-14 lg:px-12 lg:pb-20 lg:pt-14">
+        <section className="grid w-full grid-cols-1 items-center gap-10 px-5 pb-16 pt-8 sm:px-8 md:pt-12 lg:grid-cols-12 lg:gap-14 lg:px-12 lg:pb-20 lg:pt-14">
           <div className="flex flex-col items-start gap-6 lg:col-span-7">
             <Badge tone="pill">{hero.badge}</Badge>
 
@@ -112,7 +112,7 @@ export default function HomePage() {
 
         {/* Cara kerjanya */}
         <section id={howItWorks.id} className="bg-muted px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
-          <div className="mx-auto flex max-w-[1184px] flex-col gap-9">
+          <div className="flex w-full flex-col gap-9">
             <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
               {howItWorks.title}
             </h2>
@@ -133,7 +133,7 @@ export default function HomePage() {
 
         {/* Dua sesi setiap hari */}
         <section id={sessions.id} className="px-5 py-16 sm:px-8 lg:px-12 lg:py-[88px]">
-          <div className="mx-auto flex max-w-[1184px] flex-col gap-9">
+          <div className="flex w-full flex-col gap-9">
             <div className="flex flex-col gap-3">
               <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
                 {sessions.title}
@@ -169,7 +169,7 @@ export default function HomePage() {
 
         {/* Menu hari ini + Jadwal Senin-Sabtu */}
         <section id={todayMenu.id} className="bg-muted px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
-          <div className="mx-auto flex max-w-[1184px] flex-col gap-10">
+          <div className="flex w-full flex-col gap-10">
             <div className="flex flex-col items-start gap-3">
               <Badge tone="pill">{todayMenu.badge}</Badge>
               <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
@@ -253,7 +253,7 @@ export default function HomePage() {
           id={serviceArea.id}
           className="bg-primary px-5 py-16 text-background sm:px-8 lg:px-12 lg:py-[88px]"
         >
-          <div className="mx-auto grid max-w-[1184px] grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+          <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
             <div className="flex flex-col items-start gap-4 lg:col-span-6">
               <h2 className="font-heading text-3xl font-semibold text-background sm:text-4xl lg:text-[40px]">
                 {serviceArea.title}
@@ -303,7 +303,7 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-border px-5 py-8 text-sm text-muted-foreground sm:px-8 lg:px-12">
-        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4">
+        <div className="flex w-full flex-wrap items-center justify-between gap-4">
           <p className="font-medium text-foreground">{footer.brandLocation}</p>
           <p>{footer.contactText}</p>
           <nav aria-label={footer.navAriaLabel} className="flex flex-wrap items-center gap-3">
