@@ -10,3 +10,25 @@ Isi:
 - `.clineignore` — file yang tidak boleh dibaca Cline (termasuk `.env`)
 
 Pasang: salin semua ke root repo (termasuk folder tersembunyi), buka di VS Code, ikuti bagian "Persiapan" di `docs/PROMPTS.md`, lalu mulai dari P0.
+
+
+# untuk mengubah passwordhash
+pnpm --filter @lokala/api exec tsx --env-file=../../.env -e "
+import { PrismaClient } from '@lokala/db';
+import { hashPassword } from './src/lib/auth';
+async function main() {
+  const db = new PrismaClient();
+  const passwordHash = await hashPassword('PASSWORD_DUMMY_ANDA');
+  await db.user.update({ where: { email: 'admin@lokala.dev' }, data: { passwordHash } });
+  await db.\$disconnect();
+  console.log('Password admin@lokala.dev diperbarui.');
+}
+main();
+"
+
+# Run
+- DB
+pnpm --filter @lokala/api dev (berjalan di http://127.0.0.1:3001)
+
+- src
+pnpm --filter @lokala/web dev (berjalan di http://localhost:3000)
