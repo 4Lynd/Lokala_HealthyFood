@@ -27,15 +27,42 @@ export const OrderDayStatusEnum = z.enum([
 
 // ---- Alamat (U-02, §8 geocoding) ----
 
-export const AddressInputSchema = z.object({
-  label: z.string().min(1, { message: 'Label alamat wajib diisi' }).max(100),
-  street: z.string().min(1, { message: 'Jalan wajib diisi' }).max(255),
-  city: z.string().min(1, { message: 'Kota wajib diisi' }).max(100),
-  postalCode: z
-    .string()
-    .min(1, { message: 'Kode pos wajib diisi' })
-    .max(20, { message: 'Kode pos terlalu panjang' }),
-});
+export const AddressInputSchema = z
+  .object({
+    label: z.string().min(1, { message: 'Label alamat wajib diisi' }).max(100),
+    street: z.string().min(1, { message: 'Jalan wajib diisi' }).max(255),
+    city: z.string().min(1, { message: 'Kota wajib diisi' }).max(100),
+    postalCode: z
+      .string()
+      .min(1, { message: 'Kode pos wajib diisi' })
+      .max(20, { message: 'Kode pos terlalu panjang' }),
+    note: z
+      .string()
+      .max(200, { message: 'Catatan patokan maksimal 200 karakter' })
+      .optional()
+      .nullable(),
+    latitude: z
+      .number({ invalid_type_error: 'Latitude harus berupa angka' })
+      .finite({ message: 'Latitude tidak valid' })
+      .min(-90, { message: 'Latitude minimal -90' })
+      .max(90, { message: 'Latitude maksimal 90' })
+      .optional(),
+    longitude: z
+      .number({ invalid_type_error: 'Longitude harus berupa angka' })
+      .finite({ message: 'Longitude tidak valid' })
+      .min(-180, { message: 'Longitude minimal -180' })
+      .max(180, { message: 'Longitude maksimal 180' })
+      .optional(),
+  })
+  .refine(
+    (val) =>
+      (val.latitude === undefined && val.longitude === undefined) ||
+      (val.latitude !== undefined && val.longitude !== undefined),
+    {
+      message: 'Latitude dan longitude harus dikirim berpasangan',
+      path: ['latitude'],
+    },
+  );
 
 export const AddressResponseSchema = z.object({
   id: z.string(),
@@ -43,6 +70,7 @@ export const AddressResponseSchema = z.object({
   street: z.string(),
   city: z.string(),
   postalCode: z.string(),
+  note: z.string().nullable(),
   latitude: z.number(),
   longitude: z.number(),
   isDefault: z.boolean(),

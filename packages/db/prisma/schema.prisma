@@ -84,42 +84,44 @@ enum MealSlot {
 }
 
 model User {
-  id            String   @id @default(cuid())
-  email         String   @unique
-  passwordHash  String
-  role          UserRole @default(USER)
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(USER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  addresses               Address[]
-  orders                  Order[]
-  refundsAsUser           Refund[] @relation("RefundUser")
-  refundsAsAdmin          Refund[] @relation("RefundAdmin")
-  orderNotes              OrderNote[]
-  refreshTokens           RefreshToken[]
-  pushTokens              PushToken[]
-  statusLogs              StatusLog[]
-  auditLogs               AuditLog[]
-  courierAssignments      CourierAssignment[] // as courier
-  trips                   Trip[]              // as courier
+  addresses          Address[]
+  orders             Order[]
+  refundsAsUser      Refund[]            @relation("RefundUser")
+  refundsAsAdmin     Refund[]            @relation("RefundAdmin")
+  orderNotes         OrderNote[]
+  refreshTokens      RefreshToken[]
+  pushTokens         PushToken[]
+  statusLogs         StatusLog[]
+  auditLogs          AuditLog[]
+  courierAssignments CourierAssignment[] // as courier
+  trips              Trip[] // as courier
 
   @@index([role], map: "user_role_idx")
   @@map("users")
 }
 
 model Address {
-  id        String   @id @default(cuid())
-  userId    String  
-  label     String
-  street    String
-  city      String
+  id         String   @id @default(cuid())
+  userId     String
+  label      String
+  street     String
+  city       String
   postalCode String
-  latitude  Float
-  longitude Float
-  isDefault Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  note      String?
+  note       String?
+  latitude   Float
+  longitude  Float
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -128,16 +130,16 @@ model Address {
 }
 
 model WeeklyPackage {
-  id          String   @id @default(cuid())
-  name        String
-  description String?
-  price       Int      // rupiah
-  isPublished Boolean  @default(false)
-  weekStart   DateTime
-  weekEnd     DateTime
-  deliveryDays Int     @default(6) // 1=Senin ... 6=Sabtu, Minggu tutup
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  price        Int // rupiah
+  isPublished  Boolean  @default(false)
+  weekStart    DateTime
+  weekEnd      DateTime
+  deliveryDays Int      @default(6) // 1=Senin ... 6=Sabtu, Minggu tutup
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   packageDays PackageDay[]
   orders      Order[]
@@ -148,32 +150,32 @@ model WeeklyPackage {
 }
 
 model PackageDay {
-  id             String   @id @default(cuid())
+  id              String   @id @default(cuid())
   weeklyPackageId String
-  dayOfWeek      Int      // 1=Senin ... 6=Sabtu
-  mealSlot       MealSlot @default(LUNCH)
-  price          Int      @default(0) // rupiah, harga per sesi (tidak termasuk item)
-  menuName       String
-  description    String?
-  dailyQuota     Int?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  dayOfWeek       Int // 1=Senin ... 6=Sabtu
+  mealSlot        MealSlot @default(LUNCH)
+  price           Int      @default(0) // rupiah, harga per sesi (tidak termasuk item)
+  menuName        String
+  description     String?
+  dailyQuota      Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   weeklyPackage WeeklyPackage @relation(fields: [weeklyPackageId], references: [id], onDelete: Cascade)
   packageItems  PackageItem[]
 
+  @@unique([weeklyPackageId, dayOfWeek, mealSlot], map: "package_day_package_day_slot_key")
   @@index([weeklyPackageId], map: "package_day_weekly_package_id_idx")
   @@index([dayOfWeek], map: "package_day_day_of_week_idx")
-  @@unique([weeklyPackageId, dayOfWeek, mealSlot], map: "package_day_package_day_slot_key")
   @@map("package_days")
 }
 
 model PackageItem {
-  id             String @id @default(cuid())
-  packageDayId   String
-  menuItemName   String
-  itemPrice      Int    // rupiah
-  createdAt      DateTime @default(now())
+  id           String   @id @default(cuid())
+  packageDayId String
+  menuItemName String
+  itemPrice    Int // rupiah
+  createdAt    DateTime @default(now())
 
   packageDay PackageDay @relation(fields: [packageDayId], references: [id], onDelete: Cascade)
 
@@ -182,23 +184,23 @@ model PackageItem {
 }
 
 model Order {
-  id              String        @id @default(cuid())
-  userId          String       
-  weeklyPackageId String       
-  status          OrderStatus   @default(DRAFT)
-  totalAmount     Int           // rupiah, dihitung server
-  deliveryFee     Int           @default(0)
+  id              String      @id @default(cuid())
+  userId          String
+  weeklyPackageId String
+  status          OrderStatus @default(DRAFT)
+  totalAmount     Int // rupiah, dihitung server
+  deliveryFee     Int         @default(0)
   weekStart       DateTime
   weekEnd         DateTime
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
-  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  weeklyPackage   WeeklyPackage @relation(fields: [weeklyPackageId], references: [id], onDelete: Cascade)
-  orderDays       OrderDay[]
-  orderNotes      OrderNote[]
-  payment         Payment?
-  invoice         Invoice?
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weeklyPackage      WeeklyPackage       @relation(fields: [weeklyPackageId], references: [id], onDelete: Cascade)
+  orderDays          OrderDay[]
+  orderNotes         OrderNote[]
+  payment            Payment?
+  invoice            Invoice?
   courierAssignments CourierAssignment[]
 
   @@index([userId], map: "order_user_id_idx")
@@ -210,31 +212,31 @@ model Order {
 
 model OrderDay {
   id          String         @id @default(cuid())
-  orderId     String        
-  dayOfWeek   Int            // 1=Senin ... 6=Sabtu
+  orderId     String
+  dayOfWeek   Int // 1=Senin ... 6=Sabtu
   mealSlot    MealSlot       @default(LUNCH)
   quantity    Int            @default(1) // jumlah box pada sesi ini (1 box = seluruh item menu sesi)
   status      OrderDayStatus @default(SCHEDULED)
-  dayPrice    Int            // rupiah, per box, dihitung server dari PackageDay.price + item
+  dayPrice    Int // rupiah, per box, dihitung server dari PackageDay.price + item
   deliveryFee Int            @default(0)
-  note        String?        // catatan user (maks 200 char)
+  note        String? // catatan user (maks 200 char)
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  refund    Refund?
-  tripStop  TripStop?
+  order             Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refund            Refund?
+  tripStop          TripStop?
   courierAssignment CourierAssignment?
 
+  @@unique([orderId, dayOfWeek, mealSlot], map: "order_day_order_day_slot_key")
   @@index([orderId], map: "order_day_order_id_idx")
   @@index([status], map: "order_day_status_idx")
   @@index([dayOfWeek], map: "order_day_day_of_week_idx")
-  @@unique([orderId, dayOfWeek, mealSlot], map: "order_day_order_day_slot_key")
   @@map("order_days")
 }
 
 model OrderNote {
-  id        String @id @default(cuid())
+  id        String   @id @default(cuid())
   orderId   String
   userId    String
   dayOfWeek Int
@@ -242,8 +244,8 @@ model OrderNote {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([orderId], map: "order_note_order_id_idx")
   @@index([userId], map: "order_note_user_id_idx")
@@ -252,34 +254,34 @@ model OrderNote {
 }
 
 model Payment {
-  id             String        @id @default(cuid())
-  orderId        String        @unique
-  method         PaymentMethod
-  status         PaymentStatus @default(PENDING)
-  amount         Int           // rupiah, total dihitung server
-  providerRef    String?       // reference dari gateway
-  expiredAt      DateTime?
-  paidAt         DateTime?
-  metadata       Json?         // metadata gateway (tidak menyimpan data kartu/rekening pembeli)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id          String        @id @default(cuid())
+  orderId     String        @unique
+  method      PaymentMethod
+  status      PaymentStatus @default(PENDING)
+  amount      Int // rupiah, total dihitung server
+  providerRef String? // reference dari gateway
+  expiredAt   DateTime?
+  paidAt      DateTime?
+  metadata    Json? // metadata gateway (tidak menyimpan data kartu/rekening pembeli)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
-  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  paymentEvents  PaymentEvent[]
-  invoice        Invoice?
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentEvents PaymentEvent[]
+  invoice       Invoice?
 
+  @@unique([providerRef], map: "payment_provider_ref_key")
   @@index([orderId], map: "payment_order_id_idx")
   @@index([status], map: "payment_status_idx")
-  @@unique([providerRef], map: "payment_provider_ref_key")
   @@map("payments")
 }
 
 model PaymentEvent {
-  id        String   @id @default(cuid())
-  paymentId String  
-  eventId   String   @unique // idempotensi webhook
-  eventType String   // payment.paid, payment.expired, dll.
-  rawPayload Json?   // payload webhook (tidak log data sensitif)
+  id         String   @id @default(cuid())
+  paymentId  String
+  eventId    String   @unique // idempotensi webhook
+  eventType  String // payment.paid, payment.expired, dll.
+  rawPayload Json? // payload webhook (tidak log data sensitif)
   receivedAt DateTime @default(now())
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
@@ -289,55 +291,55 @@ model PaymentEvent {
 }
 
 model Invoice {
-  id        String @id @default(cuid())
-  orderId   String @unique
-  invoiceNo String @unique // INV/YYYY/MM/NNNNNN
-  amount    Int    // rupiah
+  id        String   @id @default(cuid())
+  orderId   String   @unique
+  invoiceNo String   @unique // INV/YYYY/MM/NNNNNN
+  amount    Int // rupiah
   pdfPath   String? // path file PDF di storage privat
   signedUrl String? // signed URL untuk unduhan
   issuedAt  DateTime @default(now())
 
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade, map: "invoices_order_id_fkey")
-  payment   Payment?  @relation(fields: [orderId], references: [orderId], map: "invoices_payment_order_id_fkey")
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade, map: "invoices_order_id_fkey")
+  payment Payment? @relation(fields: [orderId], references: [orderId], map: "invoices_payment_order_id_fkey")
 
   @@index([orderId], map: "invoice_order_id_idx")
   @@map("invoices")
 }
 
 model Refund {
-  id               String        @id @default(cuid())
-  orderDayId       String        @unique
-  userId           String        // user yang mengajukan
-  adminId          String?       // admin yang menyetujui/tolak
-  status           RefundStatus  @default(REQUESTED)
-  amount           Int           // rupiah, nominal dihitung server
-  idempotencyKey   String        @unique // unik per refund
-  reason           String?       // alasan pembatalan
-  gatewayRef       String?       // reference refund dari gateway / nomor referensi manual
-  rfdNo            String?       @unique // nomor nota pembatalan RFD/YYYY/MM/NNNNNN
-  processedAt      DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  id             String       @id @default(cuid())
+  orderDayId     String       @unique
+  userId         String // user yang mengajukan
+  adminId        String? // admin yang menyetujui/tolak
+  status         RefundStatus @default(REQUESTED)
+  amount         Int // rupiah, nominal dihitung server
+  idempotencyKey String       @unique // unik per refund
+  reason         String? // alasan pembatalan
+  gatewayRef     String? // reference refund dari gateway / nomor referensi manual
+  rfdNo          String?      @unique // nomor nota pembatalan RFD/YYYY/MM/NNNNNN
+  processedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
-  orderDay   OrderDay   @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
-  user       User       @relation("RefundUser", fields: [userId], references: [id], onDelete: Cascade)
-  admin      User?      @relation("RefundAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+  orderDay    OrderDay     @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
+  user        User         @relation("RefundUser", fields: [userId], references: [id], onDelete: Cascade)
+  admin       User?        @relation("RefundAdmin", fields: [adminId], references: [id], onDelete: SetNull)
   refundItems RefundItem[]
 
+  @@unique([idempotencyKey], map: "refund_idempotency_key")
   @@index([orderDayId], map: "refund_order_day_id_idx")
   @@index([userId], map: "refund_user_id_idx")
   @@index([adminId], map: "refund_admin_id_idx")
   @@index([status], map: "refund_status_idx")
-  @@unique([idempotencyKey], map: "refund_idempotency_key")
   @@map("refunds")
 }
 
 model RefundItem {
-  id         String @id @default(cuid())
-  refundId   String
-  dayOfWeek  Int
-  dayAmount  Int    // rupiah
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  refundId  String
+  dayOfWeek Int
+  dayAmount Int // rupiah
+  createdAt DateTime @default(now())
 
   refund Refund @relation(fields: [refundId], references: [id], onDelete: Cascade)
 
@@ -346,8 +348,8 @@ model RefundItem {
 }
 
 model Setting {
-  id          String @id @default(cuid())
-  key         String @unique // depot, cut_off_time, cancellation_window_hours, dll.
+  id          String   @id @default(cuid())
+  key         String   @unique // depot, cut_off_time, cancellation_window_hours, dll.
   value       Json
   description String?
   updatedBy   String? // admin yang terakhir mengubah
@@ -358,30 +360,30 @@ model Setting {
 }
 
 model DeliveryZone {
-  id        String @id @default(cuid())
-  name      String // zona arah mata angin
-  sector    Int    // 4 atau 8 sektor
+  id         String   @id @default(cuid())
+  name       String // zona arah mata angin
+  sector     Int // 4 atau 8 sektor
   bearingMin Float? // derajat 0-360
   bearingMax Float? // derajat 0-360
-  createdAt DateTime @default(now())
+  createdAt  DateTime @default(now())
 
   @@index([sector], map: "delivery_zone_sector_idx")
   @@map("delivery_zones")
 }
 
 model CourierAssignment {
-  id               String   @id @default(cuid())
-  orderId          String  
-  orderDayId       String   @unique // penugasan per sesi (satu OrderDay = satu kali antar)
-  courierId        String   // User dengan role COURIER
-  assignedAt       DateTime @default(now())
-  assignedBy       String?  // admin yang menugaskan
-  isManual         Boolean  @default(false) // true jika diedit manual oleh admin
+  id         String   @id @default(cuid())
+  orderId    String
+  orderDayId String   @unique // penugasan per sesi (satu OrderDay = satu kali antar)
+  courierId  String // User dengan role COURIER
+  assignedAt DateTime @default(now())
+  assignedBy String? // admin yang menugaskan
+  isManual   Boolean  @default(false) // true jika diedit manual oleh admin
 
-  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  courier   User    @relation(fields: [courierId], references: [id], onDelete: Cascade)
-  orderDay  OrderDay @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
-  trips     Trip[]
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier  User     @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  orderDay OrderDay @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
+  trips    Trip[]
 
   @@index([orderId], map: "courier_assignment_order_id_idx")
   @@index([courierId], map: "courier_assignment_courier_id_idx")
@@ -389,67 +391,67 @@ model CourierAssignment {
 }
 
 model Trip {
-  id                   String     @id @default(cuid())
-  courierId            String    
-  courierAssignmentId  String?   // tidak dipakai lagi; kepemilikan lewat courierId (satu trip = banyak penugasan per sesi)
-  date                 DateTime   @db.Date // tanggal pengantaran (WIB)
-  mealSlot             MealSlot   // sesi trip ini (LUNCH/DINNER)
-  status               TripStatus @default(SCHEDULED)
-  startedAt            DateTime?
-  completedAt          DateTime?
-  totalDistance        Float?    // meter
-  totalDuration        Int?       // detik
-  selectedRoute        String?    // route option yang dipilih kurir (A/B/C/D)
-  createdAt            DateTime   @default(now())
-  updatedAt            DateTime   @updatedAt
+  id                  String     @id @default(cuid())
+  courierId           String
+  courierAssignmentId String? // tidak dipakai lagi; kepemilikan lewat courierId (satu trip = banyak penugasan per sesi)
+  date                DateTime   @db.Date // tanggal pengantaran (WIB)
+  mealSlot            MealSlot // sesi trip ini (LUNCH/DINNER)
+  status              TripStatus @default(SCHEDULED)
+  startedAt           DateTime?
+  completedAt         DateTime?
+  totalDistance       Float? // meter
+  totalDuration       Int? // detik
+  selectedRoute       String? // route option yang dipilih kurir (A/B/C/D)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 
-  courier              User                 @relation(fields: [courierId], references: [id], onDelete: Cascade)
-  courierAssignment    CourierAssignment?   @relation(fields: [courierAssignmentId], references: [id], onDelete: SetNull)
-  tripStops            TripStop[]
-  routeOptions         RouteOption[]
+  courier           User               @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  courierAssignment CourierAssignment? @relation(fields: [courierAssignmentId], references: [id], onDelete: SetNull)
+  tripStops         TripStop[]
+  routeOptions      RouteOption[]
 
+  @@unique([courierId, date, mealSlot], map: "trip_courier_date_slot_key")
   @@index([courierId], map: "trip_courier_id_idx")
   @@index([courierAssignmentId], map: "trip_courier_assignment_id_idx")
   @@index([status], map: "trip_status_idx")
-  @@unique([courierId, date, mealSlot], map: "trip_courier_date_slot_key")
   @@index([courierId, date], map: "trip_courier_date_idx")
   @@map("trips")
 }
 
 model TripStop {
-  id          String      @id @default(cuid())
-  tripId      String     
-  orderDayId  String     
-  stopOrder   Int         // urutan stop dalam trip
-  status      StopStatus  @default(PENDING)
-  failedReason String?    // wajib jika status FAILED
-  quantity    Int         // salinan OrderDay.quantity (jumlah box) saat trip dibuat
-  proofPhotoPath String?  // path foto bukti di storage privat (wajib untuk DELIVERED)
-  deliveredAt DateTime?
-  latitude    Float?
-  longitude   Float?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id             String     @id @default(cuid())
+  tripId         String
+  orderDayId     String
+  stopOrder      Int // urutan stop dalam trip
+  status         StopStatus @default(PENDING)
+  failedReason   String? // wajib jika status FAILED
+  quantity       Int // salinan OrderDay.quantity (jumlah box) saat trip dibuat
+  proofPhotoPath String? // path foto bukti di storage privat (wajib untuk DELIVERED)
+  deliveredAt    DateTime?
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 
-  trip     Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  trip     Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
   orderDay OrderDay @relation(fields: [orderDayId], references: [id], onDelete: Cascade)
 
-  @@index([tripId], map: "trip_stop_trip_id_idx")
   @@unique([orderDayId], map: "trip_stop_order_day_id_key")
+  @@index([tripId], map: "trip_stop_trip_id_idx")
   @@index([stopOrder], map: "trip_stop_stop_order_idx")
   @@index([status], map: "trip_stop_status_idx")
   @@map("trip_stops")
 }
 
 model RouteOption {
-  id           String @id @default(cuid())
-  tripId       String
-  optionName   String // A, B, C, atau D
+  id            String   @id @default(cuid())
+  tripId        String
+  optionName    String // A, B, C, atau D
   totalDistance Float // meter
-  totalDuration Int   // detik
-  stopOrder    Json   // urutan stop IDs
-  polyline     String? // encoded polyline
-  createdAt    DateTime @default(now())
+  totalDuration Int // detik
+  stopOrder     Json // urutan stop IDs
+  polyline      String? // encoded polyline
+  createdAt     DateTime @default(now())
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
@@ -459,13 +461,13 @@ model RouteOption {
 }
 
 model StatusLog {
-  id        String   @id @default(cuid())
-  userId    String?  // siapa yang mengubah status
-  entityType String  // Order, OrderDay, Payment, Refund, Trip, dll.
-  entityId  String  
-  oldStatus String?
-  newStatus String?
-  changedAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  userId     String? // siapa yang mengubah status
+  entityType String // Order, OrderDay, Payment, Refund, Trip, dll.
+  entityId   String
+  oldStatus  String?
+  newStatus  String?
+  changedAt  DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
@@ -476,14 +478,14 @@ model StatusLog {
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?  // siapa yang melakukan aksi
-  action    String   // CREATE, UPDATE, DELETE, REFUND_APPROVE, dll.
+  id         String   @id @default(cuid())
+  userId     String? // siapa yang melakukan aksi
+  action     String // CREATE, UPDATE, DELETE, REFUND_APPROVE, dll.
   entityType String
-  entityId  String  
-  oldValues Json?
-  newValues Json?
-  createdAt DateTime @default(now())
+  entityId   String
+  oldValues  Json?
+  newValues  Json?
+  createdAt  DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
@@ -494,11 +496,11 @@ model AuditLog {
 }
 
 model RefreshToken {
-  id        String @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String @unique // hashed, disimpan ter-hash
+  tokenHash String    @unique // hashed, disimpan ter-hash
   expiresAt DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   revokedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -509,9 +511,9 @@ model RefreshToken {
 }
 
 model PushToken {
-  id        String @id @default(cuid())
+  id        String   @id @default(cuid())
   userId    String
-  token     String @unique // token push Expo
+  token     String   @unique // token push Expo
   device    String?
   platform  String? // ios, android
   createdAt DateTime @default(now())

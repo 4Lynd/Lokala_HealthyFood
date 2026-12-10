@@ -10,28 +10,27 @@ import {
   type AddressInput,
   type AddressResponse,
 } from '@lokala/shared';
+import {
+  buildGoogleMapsExternalUrl,
+  GoogleMapPicker,
+  SURAKARTA_DEFAULT_COORDS,
+  type Coordinates,
+} from '@/components/google-map-picker';
+import { Button, ButtonLink } from '@/components/ui/button';
 import { apiClient } from '@/lib/api-client';
+import { extractApiError } from '@/lib/format';
 import { useAuth } from '../providers';
 
 type AddressQueryResult =
   | { status: 'found'; address: AddressResponse }
   | { status: 'missing' };
 
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (typeof err === 'object' && err !== null && 'error' in err) {
-    const inner = (err as { error?: { message?: unknown } }).error;
-    if (inner && typeof inner.message === 'string') {
-      return inner.message;
-    }
-  }
-  return fallback;
-}
-
 export default function AddressPage() {
   const { user, isBootstrapping } = useAuth();
   const queryClient = useQueryClient();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [pinCoords, setPinCoords] = useState<Coordinates>(SURAKARTA_DEFAULT_COORDS);
 
   const addressQuery = useQuery<AddressQueryResult>({
     queryKey: ['me-address'],
@@ -44,7 +43,7 @@ export default function AddressPage() {
       if (res.response.status === 404) {
         return { status: 'missing' };
       }
-      throw new Error(extractErrorMessage(res.error, 'Gagal memuat alamat'));
+      throw new Error(extractApiError(res.error, 'Gagal memuat alamat').message);
     },
   });
 
@@ -52,40 +51,75 @@ export default function AddressPage() {
     register,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<AddressInput>({
     resolver: zodResolver(AddressInputSchema),
     defaultValues: {
       label: '',
       street: '',
-      city: '',
+      city: 'Surakarta',
       postalCode: '',
+      note: '',
+      latitude: SURAKARTA_DEFAULT_COORDS.latitude,
+      longitude: SURAKARTA_DEFAULT_COORDS.longitude,
     },
   });
+
+  const watchedStreet = watch('street') ?? '';
+  const watchedCity = watch('city') ?? '';
+  const watchedPostalCode = watch('postalCode') ?? '';
+  const watchedNote = watch('note') ?? '';
+  const combinedSearchAddress = [watchedStreet, watchedCity, watchedPostalCode]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(', ');
 
   useEffect(() => {
     if (addressQuery.data?.status === 'found') {
       const addr = addressQuery.data.address;
+      const loadedCoords: Coordinates = {
+        latitude: addr.latitude,
+        longitude: addr.longitude,
+      };
+      setPinCoords(loadedCoords);
       reset({
         label: addr.label,
         street: addr.street,
         city: addr.city,
         postalCode: addr.postalCode,
+        note: addr.note ?? '',
+        latitude: addr.latitude,
+        longitude: addr.longitude,
       });
     }
   }, [addressQuery.data, reset]);
 
+  const handlePinChange = (next: Coordinates) => {
+    setPinCoords(next);
+    setValue('latitude', next.latitude, { shouldDirty: true, shouldValidate: true });
+    setValue('longitude', next.longitude, { shouldDirty: true, shouldValidate: true });
+  };
+
   const saveMutation = useMutation({
     mutationFn: async (input: AddressInput) => {
-      const res = await apiClient.PUT('/api/v1/me/address', { body: input });
+      const payload: AddressInput = {
+        ...input,
+        note: input.note?.trim() ? input.note.trim() : null,
+        latitude: pinCoords.latitude,
+        longitude: pinCoords.longitude,
+      };
+      const res = await apiClient.PUT('/api/v1/me/address', { body: payload });
       if (!res.data) {
-        throw new Error(extractErrorMessage(res.error, 'Gagal menyimpan alamat'));
+        throw new Error(extractApiError(res.error, 'Gagal menyimpan alamat').message);
       }
       return res.data;
     },
     onSuccess: (saved) => {
       setSaveError(null);
-      setSavedBanner('Alamat berhasil disimpan dan koordinat diperbarui.');
+      setSavedBanner('Alamat, titik pin Google Maps, dan catatan patokan berhasil disimpan.');
+      setPinCoords({ latitude: saved.latitude, longitude: saved.longitude });
       queryClient.setQueryData<AddressQueryResult>(['me-address'], {
         status: 'found',
         address: saved,
@@ -99,7 +133,7 @@ export default function AddressPage() {
 
   if (isBootstrapping) {
     return (
-      <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
+      <div className="rounded-card border border-border bg-card p-6 text-sm text-muted-foreground">
         Memuat sesi...
       </div>
     );
@@ -107,19 +141,23 @@ export default function AddressPage() {
 
   if (!user) {
     return (
-      <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
+      <div className="rounded-card border border-border bg-card p-6 text-sm text-foreground">
         Silakan{' '}
-        <Link href="/login" className="font-medium text-emerald-700 underline">
+        <Link href="/login" className="font-semibold text-primary underline">
           masuk terlebih dahulu
         </Link>{' '}
-        untuk mengatur alamat pengantaran.
+        atau{' '}
+        <Link href="/register" className="font-semibold text-primary underline">
+          daftar akun baru
+        </Link>{' '}
+        untuk mengatur alamat pengantaran dan titik Google Maps Anda.
       </div>
     );
   }
 
   if (user.role !== 'USER') {
     return (
-      <div className="rounded-lg border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+      <div className="rounded-card border border-amber-300 bg-amber-50 p-6 text-sm text-amber-950">
         Halaman alamat hanya tersedia untuk akun pelanggan (USER).
       </div>
     );
@@ -127,29 +165,31 @@ export default function AddressPage() {
 
   const savedAddress =
     addressQuery.data?.status === 'found' ? addressQuery.data.address : null;
-  const mapUrl = savedAddress
-    ? `https://www.openstreetmap.org/?mlat=${savedAddress.latitude}&mlon=${savedAddress.longitude}#map=17/${savedAddress.latitude}/${savedAddress.longitude}`
+  const savedGoogleMapsUrl = savedAddress
+    ? buildGoogleMapsExternalUrl({
+        latitude: savedAddress.latitude,
+        longitude: savedAddress.longitude,
+      })
     : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Alamat Pengantaran</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Alamat wajib diisi sebelum checkout agar ongkir per sesi dapat dihitung server.
+          <h1 className="font-heading text-2xl font-semibold text-primary sm:text-3xl">
+            Alamat & Titik Pengantaran
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Pastikan titik pin di Google Maps dan catatan patokan rumah sesuai agar kurir tiba tepat lokasi.
           </p>
         </div>
-        <Link
-          href="/packages"
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
+        <ButtonLink href="/packages" variant="outline" size="sm">
           Ke Paket Mingguan
-        </Link>
+        </ButtonLink>
       </div>
 
       {addressQuery.isLoading && (
-        <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">
+        <div className="rounded-card border border-border bg-card p-4 text-sm text-muted-foreground">
           Memuat alamat tersimpan...
         </div>
       )}
@@ -157,7 +197,7 @@ export default function AddressPage() {
       {addressQuery.isError && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
         >
           {addressQuery.error instanceof Error
             ? addressQuery.error.message
@@ -166,37 +206,45 @@ export default function AddressPage() {
       )}
 
       {addressQuery.data?.status === 'missing' && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Belum ada alamat tersimpan. Lengkapi alamat di bawah sebelum melakukan checkout.
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          Belum ada alamat tersimpan. Lengkapi alamat, tentukan titik di Google Maps, dan tambahkan catatan patokan rumah di bawah sebelum checkout.
         </div>
       )}
 
-      {savedAddress && mapUrl && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="font-semibold">Koordinat dari server ({savedAddress.label})</p>
-              <p className="mt-0.5 font-mono text-xs text-emerald-800">
-                Lat: {savedAddress.latitude.toFixed(6)}, Lng: {savedAddress.longitude.toFixed(6)}
+      {savedAddress && savedGoogleMapsUrl && (
+        <div className="rounded-card border border-primary/25 bg-pill p-5 text-sm text-pill-foreground">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="font-semibold text-foreground">
+                Alamat Aktif: {savedAddress.label}
+              </p>
+              <p className="text-foreground">
+                {savedAddress.street}, {savedAddress.city} {savedAddress.postalCode}
+              </p>
+              {savedAddress.note && (
+                <p className="text-xs font-medium text-pill-foreground sm:text-sm">
+                  Patokan kurir: <span className="font-semibold">{savedAddress.note}</span>
+                </p>
+              )}
+              <p className="font-mono text-xs text-muted-foreground">
+                Titik Google Maps: {savedAddress.latitude.toFixed(6)},{' '}
+                {savedAddress.longitude.toFixed(6)}
               </p>
             </div>
             <a
-              href={mapUrl}
+              href={savedGoogleMapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+              className="inline-flex min-h-[40px] items-center rounded-pill bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-95"
             >
-              Lihat di peta
+              Lihat di Google Maps
             </a>
           </div>
-          <p className="mt-2 text-xs text-emerald-800">
-            Jika titik peta belum sesuai, perbaiki rincian alamat lalu simpan ulang.
-          </p>
         </div>
       )}
 
       {savedBanner && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+        <div className="rounded-2xl border border-primary/30 bg-pill px-4 py-3 text-sm font-medium text-pill-foreground">
           {savedBanner}
         </div>
       )}
@@ -204,7 +252,7 @@ export default function AddressPage() {
       {saveError && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+          className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
           {saveError}
         </div>
@@ -212,44 +260,44 @@ export default function AddressPage() {
 
       <form
         onSubmit={handleSubmit((values) => saveMutation.mutate(values))}
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="space-y-5 rounded-card border border-border bg-card p-6 shadow-sm sm:p-7"
         noValidate
       >
         <div>
-          <label htmlFor="label" className="block text-sm font-medium text-slate-700">
+          <label htmlFor="label" className="block text-sm font-semibold text-foreground">
             Label Alamat
           </label>
           <input
             id="label"
             type="text"
-            placeholder="Rumah / Kantor"
+            placeholder="Rumah / Kantor / Kost"
             {...register('label')}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+            className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
           />
           {errors.label && (
-            <p className="mt-1 text-xs text-red-600">{errors.label.message}</p>
+            <p className="mt-1 text-xs font-medium text-red-700">{errors.label.message}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="street" className="block text-sm font-medium text-slate-700">
-            Jalan dan Nomor
+          <label htmlFor="street" className="block text-sm font-semibold text-foreground">
+            Jalan dan Nomor Rumah
           </label>
           <input
             id="street"
             type="text"
-            placeholder="Jl. Slamet Riyadi No. 100"
+            placeholder="Jl. Slamet Riyadi No. 100, Laweyan"
             {...register('street')}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+            className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
           />
           {errors.street && (
-            <p className="mt-1 text-xs text-red-600">{errors.street.message}</p>
+            <p className="mt-1 text-xs font-medium text-red-700">{errors.street.message}</p>
           )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="city" className="block text-sm font-medium text-slate-700">
+            <label htmlFor="city" className="block text-sm font-semibold text-foreground">
               Kota
             </label>
             <input
@@ -257,37 +305,75 @@ export default function AddressPage() {
               type="text"
               placeholder="Surakarta"
               {...register('city')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
             />
             {errors.city && (
-              <p className="mt-1 text-xs text-red-600">{errors.city.message}</p>
+              <p className="mt-1 text-xs font-medium text-red-700">{errors.city.message}</p>
             )}
           </div>
 
           <div>
-            <label htmlFor="postalCode" className="block text-sm font-medium text-slate-700">
+            <label htmlFor="postalCode" className="block text-sm font-semibold text-foreground">
               Kode Pos
             </label>
             <input
               id="postalCode"
               type="text"
-              placeholder="57111"
+              placeholder="57141"
               {...register('postalCode')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
             />
             {errors.postalCode && (
-              <p className="mt-1 text-xs text-red-600">{errors.postalCode.message}</p>
+              <p className="mt-1 text-xs font-medium text-red-700">{errors.postalCode.message}</p>
             )}
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isSubmitting || saveMutation.isPending}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-        >
-          {saveMutation.isPending ? 'Menyimpan...' : 'Simpan Alamat'}
-        </button>
+        <div>
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor="note" className="block text-sm font-semibold text-foreground">
+              Catatan Patokan Alamat (Opsional)
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {watchedNote.length}/200
+            </span>
+          </div>
+          <textarea
+            id="note"
+            rows={2}
+            maxLength={200}
+            placeholder="Contoh: Rumah pagar hijau, dekat pohon mangga, bel di kanan pagar"
+            {...register('note')}
+            className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Catatan ini membantu kurir mengenali ciri lokasi rumah/kantor Anda saat pengantaran.
+          </p>
+          {errors.note && (
+            <p className="mt-1 text-xs font-medium text-red-700">{errors.note.message}</p>
+          )}
+        </div>
+
+        <GoogleMapPicker
+          coordinates={pinCoords}
+          addressSearchQuery={combinedSearchAddress}
+          onChange={handlePinChange}
+        />
+
+        {(errors.latitude || errors.longitude) && (
+          <p className="text-xs font-medium text-red-700">
+            {errors.latitude?.message ?? errors.longitude?.message}
+          </p>
+        )}
+
+        <div className="pt-1">
+          <Button
+            type="submit"
+            disabled={isSubmitting || saveMutation.isPending}
+          >
+            {saveMutation.isPending ? 'Menyimpan...' : 'Simpan Alamat & Titik Peta'}
+          </Button>
+        </div>
       </form>
     </div>
   );

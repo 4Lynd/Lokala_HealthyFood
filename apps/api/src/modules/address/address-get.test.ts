@@ -112,4 +112,71 @@ describe('GET /me/address', () => {
     expect(parsed.data.label).toBe('Rumah Solo');
     expect(parsed.data.city).toBe('Surakarta');
   });
+
+  it('menyimpan titik koordinat pin Google Maps dan sanitasi catatan patokan alamat (200)', async () => {
+    const putRes = await app.fetch(
+      new Request('http://localhost/api/v1/me/address', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({
+          label: 'Rumah Laweyan',
+          street: 'Jl. Dr. Rajiman No. 250',
+          city: 'Surakarta',
+          postalCode: '57148',
+          note: '  <b>Rumah pagar hijau</b>, pohon mangga <script>alert(1)</script> ',
+          latitude: -7.568123,
+          longitude: 110.803456,
+        }),
+      }),
+    );
+    expect(putRes.status).toBe(200);
+    const parsed = AddressResponseSchema.safeParse(await putRes.json());
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.latitude).toBeCloseTo(-7.568123, 6);
+    expect(parsed.data.longitude).toBeCloseTo(110.803456, 6);
+    expect(parsed.data.note).toBe('Rumah pagar hijau, pohon mangga');
+  });
+
+  it('menolak koordinat tidak berpasangan atau di luar batas bumi (400)', async () => {
+    const unpairedRes = await app.fetch(
+      new Request('http://localhost/api/v1/me/address', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({
+          label: 'Rumah',
+          street: 'Jl. Slamet Riyadi No. 10',
+          city: 'Surakarta',
+          postalCode: '57141',
+          latitude: -7.5666,
+        }),
+      }),
+    );
+    expect(unpairedRes.status).toBe(400);
+
+    const outOfBoundsRes = await app.fetch(
+      new Request('http://localhost/api/v1/me/address', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({
+          label: 'Rumah',
+          street: 'Jl. Slamet Riyadi No. 10',
+          city: 'Surakarta',
+          postalCode: '57141',
+          latitude: -95,
+          longitude: 110.82,
+        }),
+      }),
+    );
+    expect(outOfBoundsRes.status).toBe(400);
+  });
 });

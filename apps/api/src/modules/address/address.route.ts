@@ -7,6 +7,16 @@ import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/o
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
+function sanitizeAddressNote(note: string | null | undefined): string | null {
+  if (note === null || note === undefined) return null;
+  const cleaned = note
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .trim();
+  return cleaned.slice(0, 200) || null;
+}
+
 const getAddressRoute = createRoute({
   method: 'get',
   path: '/me/address',
@@ -81,14 +91,23 @@ const upsertAddressRoute = createRoute({
   },
 });
 
-// ---- PUT /api/v1/me/address (USER: simpan alamat + geocode lat/lng) ----
+// ---- PUT /api/v1/me/address (USER: simpan alamat + koordinat pin/geocode + catatan) ----
 app.openapi(upsertAddressRoute, async (c) => {
   const { id: userId } = c.get('user');
   const input = c.req.valid('json');
 
-  // Geocode alamat lewat provider (MockGeocoding untuk dev/test; Google di sisi server pada M5).
-  const fullAddress = `${input.street}, ${input.city}, ${input.postalCode}`;
-  const geo = await geocodingProvider.geocode(fullAddress);
+  // Gunakan titik koordinat pin peta pilihan user bila dikirim; selain itu geocode alamat teks.
+  const coords =
+    input.latitude !== undefined && input.longitude !== undefined
+      ? {
+          latitude: Number(input.latitude.toFixed(6)),
+          longitude: Number(input.longitude.toFixed(6)),
+        }
+      : await geocodingProvider.geocode(
+          `${input.street}, ${input.city}, ${input.postalCode}`,
+        );
+
+  const sanitizedNote = sanitizeAddressNote(input.note);
 
   // Upsert alamat default user (satu alamat default per user).
   const existing = await db.address.findFirst({ where: { userId, isDefault: true } });
@@ -102,8 +121,9 @@ app.openapi(upsertAddressRoute, async (c) => {
         street: input.street,
         city: input.city,
         postalCode: input.postalCode,
-        latitude: geo.latitude,
-        longitude: geo.longitude,
+        note: sanitizedNote,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
       },
     });
   } else {
@@ -114,8 +134,9 @@ app.openapi(upsertAddressRoute, async (c) => {
         street: input.street,
         city: input.city,
         postalCode: input.postalCode,
-        latitude: geo.latitude,
-        longitude: geo.longitude,
+        note: sanitizedNote,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
         isDefault: true,
       },
     });

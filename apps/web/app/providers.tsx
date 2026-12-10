@@ -45,6 +45,10 @@ function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
+  if (pathname === '/') {
+    return <>{children}</>;
+  }
+
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
@@ -55,21 +59,21 @@ function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-6">
-            <Link href="/packages" className="text-lg font-bold text-emerald-700">
-              Lokala Market Food
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <div className="flex flex-wrap items-center gap-6">
+            <Link href="/" className="font-heading text-2xl font-semibold text-primary">
+              Lokala
             </Link>
             {user && user.role === 'USER' && (
-              <nav className="flex items-center gap-4 text-sm font-medium text-slate-700">
+              <nav className="flex flex-wrap items-center gap-4 text-sm font-medium text-foreground">
                 <Link
                   href="/packages"
                   className={
                     pathname.startsWith('/packages')
-                      ? 'text-emerald-700 underline underline-offset-4'
-                      : 'hover:text-emerald-700'
+                      ? 'text-primary underline underline-offset-4'
+                      : 'hover:text-primary'
                   }
                 >
                   Paket Mingguan
@@ -78,8 +82,8 @@ function AppShell({ children }: { children: ReactNode }) {
                   href="/orders"
                   className={
                     pathname.startsWith('/orders')
-                      ? 'text-emerald-700 underline underline-offset-4'
-                      : 'hover:text-emerald-700'
+                      ? 'text-primary underline underline-offset-4'
+                      : 'hover:text-primary'
                   }
                 >
                   Pesanan Saya
@@ -88,8 +92,8 @@ function AppShell({ children }: { children: ReactNode }) {
                   href="/address"
                   className={
                     pathname.startsWith('/address')
-                      ? 'text-emerald-700 underline underline-offset-4'
-                      : 'hover:text-emerald-700'
+                      ? 'text-primary underline underline-offset-4'
+                      : 'hover:text-primary'
                   }
                 >
                   Alamat
@@ -100,15 +104,15 @@ function AppShell({ children }: { children: ReactNode }) {
 
           <div className="flex items-center gap-3 text-sm">
             {isBootstrapping ? (
-              <span className="text-slate-400">Memuat sesi...</span>
+              <span className="text-muted-foreground">Memuat sesi...</span>
             ) : user ? (
               <>
-                <span className="text-slate-600">{user.email}</span>
+                <span className="text-muted-foreground">{user.email}</span>
                 <button
                   type="button"
                   onClick={handleLogout}
                   disabled={isLoggingOut}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="rounded-pill border-2 border-primary px-4 py-1.5 font-semibold text-primary hover:bg-pill/60 disabled:opacity-50"
                 >
                   {isLoggingOut ? 'Keluar...' : 'Keluar'}
                 </button>
@@ -117,13 +121,13 @@ function AppShell({ children }: { children: ReactNode }) {
               <>
                 <Link
                   href="/login"
-                  className="rounded-md px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+                  className="rounded-pill border-2 border-primary px-4 py-1.5 font-semibold text-primary hover:bg-pill/60"
                 >
                   Masuk
                 </Link>
                 <Link
                   href="/register"
-                  className="rounded-md bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700"
+                  className="rounded-pill border-2 border-primary bg-primary px-4 py-1.5 font-semibold text-primary-foreground hover:opacity-95"
                 >
                   Daftar
                 </Link>

@@ -1643,6 +1643,7 @@ export interface paths {
                             street: string;
                             city: string;
                             postalCode: string;
+                            note: string | null;
                             latitude: number;
                             longitude: number;
                             isDefault: boolean;
@@ -1710,6 +1711,9 @@ export interface paths {
                         street: string;
                         city: string;
                         postalCode: string;
+                        note?: string | null;
+                        latitude?: number;
+                        longitude?: number;
                     };
                 };
             };
@@ -1726,6 +1730,7 @@ export interface paths {
                             street: string;
                             city: string;
                             postalCode: string;
+                            note: string | null;
                             latitude: number;
                             longitude: number;
                             isDefault: boolean;

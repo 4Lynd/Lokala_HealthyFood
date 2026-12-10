@@ -12,6 +12,7 @@ export default [
       'turbo.json',
       '**/*.config.js',
       '**/*.config.ts',
+      'docs/design/**',
     ],
   },
   {

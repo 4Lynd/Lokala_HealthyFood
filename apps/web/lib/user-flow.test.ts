@@ -205,3 +205,42 @@ describe('Web BFF Auth Route Handler (/api/auth/[action])', () => {
     expect(setCookie).toContain('Max-Age=0');
   });
 });
+
+describe('Google Maps coordinate parser & konten landing Surakarta', () => {
+  it('mengurai koordinat mentah maupun URL Google Maps @lat,lng dan q=lat,lng', async () => {
+    const { parseGoogleMapsCoordinates, buildGoogleMapsExternalUrl } = await import(
+      '../components/google-map-picker'
+    );
+
+    expect(parseGoogleMapsCoordinates('-7.568123, 110.803456')).toEqual({
+      latitude: -7.568123,
+      longitude: 110.803456,
+    });
+    expect(
+      parseGoogleMapsCoordinates(
+        'https://www.google.com/maps/place/Surakarta/@-7.566612,110.828234,17z/data=!3m1',
+      ),
+    ).toEqual({
+      latitude: -7.566612,
+      longitude: 110.828234,
+    });
+    expect(
+      parseGoogleMapsCoordinates('https://www.google.com/maps/search/?api=1&query=-7.55,110.81'),
+    ).toEqual({
+      latitude: -7.55,
+      longitude: 110.81,
+    });
+    expect(parseGoogleMapsCoordinates('bukan-koordinat')).toBeNull();
+    expect(
+      buildGoogleMapsExternalUrl({ latitude: -7.5666, longitude: 110.8282 }),
+    ).toBe('https://www.google.com/maps/search/?api=1&query=-7.566600,110.828200');
+  });
+
+  it('memuat data terstruktur bisnis lokal Surakarta dan menu hari ini di content/site.ts', async () => {
+    const { siteContent } = await import('../content/site');
+    expect(siteContent.localBusinessJsonLd['@type']).toBe('FoodEstablishment');
+    expect(siteContent.localBusinessJsonLd.address.addressLocality).toBe('Surakarta');
+    expect(siteContent.todayMenu.dishes).toHaveLength(2);
+    expect(siteContent.todayMenu.weeklyDays).toHaveLength(6);
+  });
+});
