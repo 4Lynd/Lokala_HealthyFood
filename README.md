@@ -36,3 +36,8 @@ pnpm --filter @lokala/web dev (berjalan di http://localhost:3000)
 # Oauth
 Authorized JavaScript origins: http://localhost:3000 (tambahkan domain produksi nanti).
 Authorized redirect URIs: http://localhost:3000/api/auth/google/callback (dan https://domain-anda.com/api/auth/google/callback untuk produksi).
+
+# Test
+pnpm typecheck
+pnpm lint
+pnpm test

@@ -2,7 +2,7 @@
 // Source of truth: docs/PRD.md C-01..C-04, docs/PERMISSIONS.md.
 // - GET /chef/recap?date= : jumlah per menu + daftar catatan, hanya order PAID
 //   dan order day bukan CANCELLED. CHEF read-only, tanpa data pembayaran.
-// - POST /chef/days/:id/ready : tandai order day selesai dimasak (IN_PRODUCTION -> READY).
+// - POST /chef/days/:id/ready : tandai order day selesai dimasak (SCHEDULED | IN_PRODUCTION -> READY).
 import { z } from 'zod';
 import { MealSlotSchema } from './packages';
 import { OrderDayStatusEnum } from './orders';
@@ -37,6 +37,8 @@ export const ChefRecapSessionSchema = z.object({
   dayOfWeek: z.number().int().min(1).max(7),
   mealSlot: MealSlotSchema,
   status: OrderDayStatusEnum,
+  customerName: z.string(),
+  packageName: z.string(),
   quantity: z.number().int().positive(),
   items: z.array(z.string()),
   note: z.string().nullable(),

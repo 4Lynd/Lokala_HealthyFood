@@ -71,6 +71,22 @@ export const ADMIN_SIDEBAR_ITEMS: SidebarNavItem[] = [
   },
 ];
 
+export const CHEF_SIDEBAR_ITEMS: SidebarNavItem[] = [
+  {
+    href: '/chef',
+    label: 'Pesanan Pelanggan',
+    group: 'Dapur Chef',
+    icon: 'orders',
+    exact: true,
+  },
+  {
+    href: '/chef/completed',
+    label: 'Pesanan Selesai',
+    group: 'Dapur Chef',
+    icon: 'overview',
+  },
+];
+
 export const USER_SIDEBAR_ITEMS: SidebarNavItem[] = [
   {
     href: '/packages',
@@ -105,6 +121,9 @@ export function isSidebarNavActive(
 export function getSidebarItemsForRole(role: UserResponse['role']): SidebarNavItem[] {
   if (role === 'ADMIN') {
     return ADMIN_SIDEBAR_ITEMS;
+  }
+  if (role === 'CHEF') {
+    return CHEF_SIDEBAR_ITEMS;
   }
   return USER_SIDEBAR_ITEMS;
 }
@@ -414,7 +433,8 @@ export function WorkspaceSidebarLayout({
         </div>
 
         <span className="max-w-[170px] truncate rounded-pill bg-pill px-3 py-1 text-xs font-semibold text-pill-foreground">
-          {activeItem?.label ?? (user.role === 'ADMIN' ? 'Admin' : 'Pelanggan')}
+          {activeItem?.label ??
+            (user.role === 'ADMIN' ? 'Admin' : user.role === 'CHEF' ? 'Chef' : 'Pelanggan')}
         </span>
       </header>
 

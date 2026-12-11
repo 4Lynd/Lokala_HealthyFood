@@ -63,13 +63,15 @@ function AppShell({ children }: { children: ReactNode }) {
   };
 
   const isAdminRoute = pathname.startsWith('/admin');
+  const isChefRoute = pathname.startsWith('/chef');
   const isAuthFormPage = AUTH_FORM_PATHS.has(pathname);
 
-  // Gunakan layout Sidebar penuh saat pengguna sudah masuk (USER maupun ADMIN) di halaman aplikasi.
+  // Gunakan layout Sidebar penuh saat pengguna sudah masuk di halaman aplikasi.
   if (user && !isAuthFormPage) {
     const showRoleMismatchBanner =
       (isAdminRoute && user.role !== 'ADMIN') ||
-      (!isAdminRoute && !PUBLIC_PATHS.has(pathname) && user.role !== 'USER');
+      (isChefRoute && user.role !== 'CHEF') ||
+      (!isAdminRoute && !isChefRoute && !PUBLIC_PATHS.has(pathname) && user.role !== 'USER');
 
     const mismatchNode = showRoleMismatchBanner ? (
       <div className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-6 lg:px-10">
@@ -77,11 +79,19 @@ function AppShell({ children }: { children: ReactNode }) {
           {user.role === 'ADMIN' ? (
             <>
               <span>
-                Anda masuk sebagai <strong>ADMIN</strong>. Halaman ini ditujukan untuk pelanggan (
-                <strong>USER</strong>).
+                Anda masuk sebagai <strong>ADMIN</strong>. Halaman ini ditujukan untuk peran lain.
               </span>
               <Link href="/admin" className="font-semibold text-primary underline">
                 Kembali ke Panel Admin
+              </Link>
+            </>
+          ) : user.role === 'CHEF' ? (
+            <>
+              <span>
+                Anda masuk sebagai <strong>CHEF</strong>. Halaman ini bukan area dapur chef.
+              </span>
+              <Link href="/chef" className="font-semibold text-primary underline">
+                Kembali ke Dapur Chef
               </Link>
             </>
           ) : (
@@ -125,12 +135,22 @@ function AppShell({ children }: { children: ReactNode }) {
             ) : user ? (
               <>
                 <ButtonLink
-                  href={user.role === 'ADMIN' ? '/admin' : '/packages'}
+                  href={
+                    user.role === 'ADMIN'
+                      ? '/admin'
+                      : user.role === 'CHEF'
+                        ? '/chef'
+                        : '/packages'
+                  }
                   variant="default"
                   size="sm"
                   className="sm:min-h-[48px] sm:px-6 sm:text-base"
                 >
-                  {user.role === 'ADMIN' ? 'Ke Panel Admin' : 'Ke Area Pelanggan'}
+                  {user.role === 'ADMIN'
+                    ? 'Ke Panel Admin'
+                    : user.role === 'CHEF'
+                      ? 'Ke Dapur Chef'
+                      : 'Ke Area Pelanggan'}
                 </ButtonLink>
                 <Button
                   type="button"

@@ -220,6 +220,7 @@ async function callBffAuthEndpoint(
 
 export function getPostAuthRedirectPath(user: UserResponse): string {
   if (user.role === 'ADMIN') return '/admin';
+  if (user.role === 'CHEF') return '/chef';
   if (user.role !== 'USER') return '/packages';
   if (!user.profileCompleted) return '/complete-profile';
   if (!user.hasAddress) return '/address';

@@ -531,9 +531,32 @@ describe('Chef recap & ready (M7)', () => {
       expect(log.userId).toBeTruthy();
     });
 
-    it('SCHEDULED (belum produksi) pada order PAID -> 409', async () => {
+    it('CHEF tandai SCHEDULED langsung -> READY (200) tanpa mulai masak, status berubah + status_log', async () => {
+      const dayId = testState.orderDSeninDayId;
+      if (!dayId) throw new Error('orderDSeninDayId tidak tersedia');
       const res = await postAuth(
-        `/api/v1/chef/days/${testState.orderDSeninDayId}/ready`,
+        `/api/v1/chef/days/${dayId}/ready`,
+        {},
+        testState.chefAccessToken,
+      );
+      expect(res.status).toBe(200);
+      const body = res.body as { id: string; dayOfWeek: number; status: string };
+      expect(body.id).toBe(dayId);
+      expect(body.status).toBe('READY');
+
+      const od = await db.orderDay.findUnique({ where: { id: dayId } });
+      expect(od?.status).toBe('READY');
+
+      const log = await db.statusLog.findFirst({
+        where: { entityType: 'OrderDay', entityId: dayId, oldStatus: 'SCHEDULED', newStatus: 'READY' },
+        orderBy: { changedAt: 'desc' },
+      });
+      expect(log).not.toBeNull();
+    });
+
+    it('order day yang sudah READY ditandai READY lagi -> 409', async () => {
+      const res = await postAuth(
+        `/api/v1/chef/days/${testState.orderAIdSeninDayId}/ready`,
         {},
         testState.chefAccessToken,
       );
