@@ -313,3 +313,36 @@ export function createApiClient(baseUrl: string, accessToken?: string) {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
   });
 }
+
+export async function uploadAuthorizedFormData<T>(path: string, formData: FormData): Promise<T> {
+  const fetchFn = getFetch();
+  const buildHeaders = (token: string | null) => {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return headers;
+  };
+
+  let res = await fetchFn(`${getOriginPrefix()}${path}`, {
+    method: 'POST',
+    headers: buildHeaders(currentAccessToken),
+    body: formData,
+  });
+
+  if (res.status === 401) {
+    const refreshed = await refreshAccessToken({ notifyOnFailure: true });
+    if (refreshed) {
+      res = await fetchFn(`${getOriginPrefix()}${path}`, {
+        method: 'POST',
+        headers: buildHeaders(refreshed),
+        body: formData,
+      });
+    }
+  }
+
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    const parsed = ApiErrorPayloadSchema.safeParse(payload);
+    throw new Error(parsed.success ? parsed.data.error.message : 'Gagal mengunggah foto');
+  }
+  return payload as T;
+}

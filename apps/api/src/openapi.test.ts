@@ -186,7 +186,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     await db.$disconnect();
   });
 
-  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 47 operasi', async () => {
+  it('GET /openapi.json mengembalikan spec 3.0 lengkap untuk 57 operasi', async () => {
     const res = await rawRequest('GET', '/openapi.json');
     expect(res.status).toBe(200);
     expect(res.contentType).toContain('application/json');
@@ -214,8 +214,16 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/admin/packages/{id}': ['get', 'patch', 'delete'],
       '/api/v1/admin/packages/{id}/publish': ['patch'],
       '/api/v1/admin/packages/{id}/unpublish': ['patch'],
+      '/api/v1/admin/packages/{id}/photo': ['post'],
       '/api/v1/admin/packages/{id}/days': ['post'],
       '/api/v1/admin/packages/{id}/days/{dayId}': ['patch', 'delete'],
+      '/api/v1/admin/packages/{id}/days/{dayId}/photo': ['post'],
+      '/api/v1/menu-photos/{filename}': ['get'],
+      '/api/v1/menus': ['get'],
+      '/api/v1/menus/{id}': ['get'],
+      '/api/v1/admin/menus': ['get', 'post'],
+      '/api/v1/admin/menus/{id}': ['patch', 'delete'],
+      '/api/v1/admin/menus/{id}/photo': ['post'],
       '/api/v1/admin/settings': ['get', 'patch'],
       '/api/v1/admin/settings/delivery-quote': ['post'],
       '/api/v1/admin/assignments': ['get'],
@@ -251,7 +259,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(47);
+    expect(operationCount).toBe(57);
 
     const invoiceSchema =
       doc.paths['/api/v1/orders/{id}/invoice']?.get?.responses?.['200']?.content?.[

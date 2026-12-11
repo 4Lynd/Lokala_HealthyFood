@@ -60,6 +60,7 @@ app.openapi(getChefRecapRoute, async (c) => {
       order: { status: 'PAID' },
     },
     include: {
+      singleMenu: { select: { name: true } },
       order: {
         include: {
           user: { select: { name: true } },
@@ -95,7 +96,7 @@ app.openapi(getChefRecapRoute, async (c) => {
     totalBoxes += od.quantity;
 
     // Paket dicocokkan per (hari, sesi): menu LUNCH tidak boleh masuk DINNER.
-    const pkgDay = od.order.weeklyPackage.packageDays.find(
+    const pkgDay = od.order.weeklyPackage?.packageDays.find(
       (pd) => pd.dayOfWeek === od.dayOfWeek && pd.mealSlot === od.mealSlot,
     );
     const sessionItems: string[] = [];
@@ -108,6 +109,12 @@ app.openapi(getChefRecapRoute, async (c) => {
           (itemCounts.get(item.menuItemName) ?? 0) + od.quantity,
         );
       }
+    } else if (od.singleMenu) {
+      sessionItems.push(od.singleMenu.name);
+      itemCounts.set(
+        od.singleMenu.name,
+        (itemCounts.get(od.singleMenu.name) ?? 0) + od.quantity,
+      );
     }
 
     sessions.push({
@@ -116,7 +123,7 @@ app.openapi(getChefRecapRoute, async (c) => {
       mealSlot: od.mealSlot,
       status: od.status,
       customerName: od.order.user.name?.trim() || 'Pelanggan',
-      packageName: od.order.weeklyPackage.name,
+      packageName: od.order.weeklyPackage?.name ?? od.singleMenu?.name ?? 'Menu Sekali Pesan',
       quantity: od.quantity,
       items: sessionItems,
       note: od.note,

@@ -109,7 +109,7 @@ export const AdminOrderItemSchema = z.object({
   id: z.string(),
   userId: z.string(),
   customerEmail: z.string(),
-  weeklyPackageId: z.string(),
+  weeklyPackageId: z.string().nullable(),
   packageName: z.string(),
   status: OrderStatusEnum,
   totalAmount: z.number().int().nonnegative(),

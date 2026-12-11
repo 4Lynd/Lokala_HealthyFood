@@ -142,7 +142,8 @@ model WeeklyPackage {
   id           String   @id @default(cuid())
   name         String
   description  String?
-  price        Int // rupiah
+  price        Int // rupiah, harga fix paket mingguan (6 hari x 2 sesi = 12 sesi)
+  imagePath    String?
   isPublished  Boolean  @default(false)
   weekStart    DateTime
   weekEnd      DateTime
@@ -163,9 +164,10 @@ model PackageDay {
   weeklyPackageId String
   dayOfWeek       Int // 1=Senin ... 6=Sabtu
   mealSlot        MealSlot @default(LUNCH)
-  price           Int      @default(0) // rupiah, harga per sesi (tidak termasuk item)
+  price           Int      @default(0) // rupiah, harga dasar sesi per box
   menuName        String
   description     String?
+  imagePath       String?
   dailyQuota      Int?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -183,7 +185,7 @@ model PackageItem {
   id           String   @id @default(cuid())
   packageDayId String
   menuItemName String
-  itemPrice    Int // rupiah
+  itemPrice    Int      @default(0) // rupiah (disimpan 0 bila sudah termasuk harga paket/sesi)
   createdAt    DateTime @default(now())
 
   packageDay PackageDay @relation(fields: [packageDayId], references: [id], onDelete: Cascade)
@@ -192,10 +194,26 @@ model PackageItem {
   @@map("package_items")
 }
 
+model SingleMenu {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  price       Int // rupiah per box
+  imagePath   String?
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orderDays OrderDay[]
+
+  @@index([isPublished], map: "single_menu_is_published_idx")
+  @@map("single_menus")
+}
+
 model Order {
   id              String      @id @default(cuid())
   userId          String
-  weeklyPackageId String
+  weeklyPackageId String?
   status          OrderStatus @default(DRAFT)
   totalAmount     Int // rupiah, dihitung server
   deliveryFee     Int         @default(0)
@@ -205,7 +223,7 @@ model Order {
   updatedAt       DateTime    @updatedAt
 
   user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  weeklyPackage      WeeklyPackage       @relation(fields: [weeklyPackageId], references: [id], onDelete: Cascade)
+  weeklyPackage      WeeklyPackage?      @relation(fields: [weeklyPackageId], references: [id], onDelete: Cascade)
   orderDays          OrderDay[]
   orderNotes         OrderNote[]
   payment            Payment?
@@ -220,25 +238,28 @@ model Order {
 }
 
 model OrderDay {
-  id          String         @id @default(cuid())
-  orderId     String
-  dayOfWeek   Int // 1=Senin ... 6=Sabtu
-  mealSlot    MealSlot       @default(LUNCH)
-  quantity    Int            @default(1) // jumlah box pada sesi ini (1 box = seluruh item menu sesi)
-  status      OrderDayStatus @default(SCHEDULED)
-  dayPrice    Int // rupiah, per box, dihitung server dari PackageDay.price + item
-  deliveryFee Int            @default(0)
-  note        String? // catatan user (maks 200 char)
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  id           String         @id @default(cuid())
+  orderId      String
+  singleMenuId String?
+  dayOfWeek    Int // 1=Senin ... 6=Sabtu
+  mealSlot     MealSlot       @default(LUNCH)
+  quantity     Int            @default(1) // jumlah box pada sesi ini (1 box = seluruh item menu sesi)
+  status       OrderDayStatus @default(SCHEDULED)
+  dayPrice     Int // rupiah, per box, dihitung server
+  deliveryFee  Int            @default(0)
+  note         String? // catatan user (maks 200 char)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
   order             Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  singleMenu        SingleMenu?        @relation(fields: [singleMenuId], references: [id], onDelete: SetNull)
   refund            Refund?
   tripStop          TripStop?
   courierAssignment CourierAssignment?
 
   @@unique([orderId, dayOfWeek, mealSlot], map: "order_day_order_day_slot_key")
   @@index([orderId], map: "order_day_order_id_idx")
+  @@index([singleMenuId], map: "order_day_single_menu_id_idx")
   @@index([status], map: "order_day_status_idx")
   @@index([dayOfWeek], map: "order_day_day_of_week_idx")
   @@map("order_days")

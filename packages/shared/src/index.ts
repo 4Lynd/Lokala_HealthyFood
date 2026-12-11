@@ -12,3 +12,4 @@ export * from './assignments';
 export * from './schedule';
 export * from './trips';
 export * from './admin';
+export * from './single-menus';

@@ -13,6 +13,7 @@ import chefRoute from './modules/chef/chef.route';
 import assignmentsRoute from './modules/assignments/assignments.route';
 import courierTripsRoute from './modules/courier/trips/trips.route';
 import adminRoute from './modules/admin/admin.route';
+import singleMenusRoute from './modules/single-menus/single-menus.route';
 
 const app = createOpenAPIApp();
 
@@ -59,6 +60,7 @@ app.route('/api/v1', chefRoute);
 app.route('/api/v1', assignmentsRoute);
 app.route('/api/v1', courierTripsRoute);
 app.route('/api/v1', adminRoute);
+app.route('/api/v1', singleMenusRoute);
 
 // Catatan keamanan: endpoint ini publik di dev/test; batasi atau matikan di produksi.
 app.doc('/openapi.json', {

@@ -104,7 +104,7 @@ export const OrderDayInputSchema = z.object({
     .default(1),
 });
 
-export const OrderCreateSchema = z.object({
+export const WeeklyOrderCreateSchema = z.object({
   weeklyPackageId: z
     .string()
     .min(1, { message: 'Paket mingguan wajib dipilih' }),
@@ -127,6 +127,32 @@ export const OrderCreateSchema = z.object({
       },
     ),
 });
+
+export const SingleMenuOrderCreateSchema = z.object({
+  singleMenuId: z.string().min(1, { message: 'Menu makanan wajib dipilih' }),
+  orderDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Format tanggal pesanan harus YYYY-MM-DD' }),
+  mealSlot: MealSlotSchema,
+  quantity: z
+    .number({ invalid_type_error: 'Jumlah box harus berupa angka' })
+    .int({ message: 'Jumlah box harus bilangan bulat' })
+    .min(1, { message: 'Jumlah box minimal 1' })
+    .max(ORDER_DAY_MAX_QUANTITY, {
+      message: `Jumlah box maksimal ${ORDER_DAY_MAX_QUANTITY} per sesi`,
+    })
+    .default(1),
+  note: z
+    .string()
+    .max(200, { message: 'Catatan maksimal 200 karakter' })
+    .optional()
+    .nullable(),
+});
+
+export const OrderCreateSchema = z.union([
+  WeeklyOrderCreateSchema,
+  SingleMenuOrderCreateSchema,
+]);
 
 export const OrderResponseSchema = z.object({
   id: z.string(),

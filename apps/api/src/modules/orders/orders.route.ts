@@ -7,6 +7,9 @@ import {
   OrderResponseSchema,
   OrderStatusEnum,
   PaymentMethodEnum,
+  dateToDayOfWeek,
+  jakartaDateTimeToUtc,
+  orderDayDateString,
   sessionDeadlineUtc,
   isPastDeadline,
   type MealSlot,
@@ -20,6 +23,7 @@ import { loadScheduleSettings } from '../../lib/schedule-settings';
 export const OrderDayDetailResponseSchema = z.object({
   id: z.string(),
   orderId: z.string(),
+  singleMenuId: z.string().nullable(),
   dayOfWeek: z.number().int(),
   mealSlot: MealSlotSchema,
   quantity: z.number().int(),
@@ -48,7 +52,7 @@ export const OrderPaymentDetailResponseSchema = z.object({
 export const OrderDetailResponseSchema = z.object({
   id: z.string(),
   userId: z.string(),
-  weeklyPackageId: z.string(),
+  weeklyPackageId: z.string().nullable(),
   status: OrderStatusEnum,
   totalAmount: z.number().int(),
   deliveryFee: z.number().int(),
@@ -77,7 +81,7 @@ const OrderDayParamSchema = z.object({
 function serializeOrderDetail(order: {
   id: string;
   userId: string;
-  weeklyPackageId: string;
+  weeklyPackageId: string | null;
   status: z.infer<typeof OrderStatusEnum>;
   totalAmount: number;
   deliveryFee: number;
@@ -88,6 +92,7 @@ function serializeOrderDetail(order: {
   orderDays: Array<{
     id: string;
     orderId: string;
+    singleMenuId: string | null;
     dayOfWeek: number;
     mealSlot: 'LUNCH' | 'DINNER';
     quantity: number;
@@ -126,6 +131,7 @@ function serializeOrderDetail(order: {
     orderDays: order.orderDays.map((od) => ({
       id: od.id,
       orderId: od.orderId,
+      singleMenuId: od.singleMenuId,
       dayOfWeek: od.dayOfWeek,
       mealSlot: od.mealSlot,
       quantity: od.quantity,
@@ -256,6 +262,115 @@ app.openapi(createOrderRoute, async (c) => {
     );
   }
   const deliveryFeePerDay = quote.fee;
+  const now = new Date();
+  const scheduleSettings = await loadScheduleSettings();
+
+  if ('singleMenuId' in input) {
+    const singleMenu = await db.singleMenu.findUnique({
+      where: { id: input.singleMenuId },
+    });
+    if (!singleMenu) {
+      return c.json(
+        { error: { code: 'NOT_FOUND', message: 'Menu makanan tidak ditemukan' } },
+        404,
+      );
+    }
+    if (!singleMenu.isPublished) {
+      return c.json(
+        { error: { code: 'FORBIDDEN', message: 'Menu makanan tidak tersedia untuk dipesan' } },
+        403,
+      );
+    }
+
+    const orderDateUtc = jakartaDateTimeToUtc(input.orderDate, '00:00');
+    if (Number.isNaN(orderDateUtc.getTime())) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Tanggal pesanan tidak valid' } },
+        400,
+      );
+    }
+    const dayOfWeek = dateToDayOfWeek(input.orderDate);
+    if (dayOfWeek < 1 || dayOfWeek > 6) {
+      return c.json(
+        {
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Hari Minggu tutup, silakan pilih tanggal Senin sampai Sabtu',
+          },
+        },
+        400,
+      );
+    }
+
+    const weekStartDateStr = orderDayDateString(
+      new Date(orderDateUtc.getTime() - (dayOfWeek - 1) * 24 * 60 * 60 * 1000),
+      1,
+    );
+    const weekStart = jakartaDateTimeToUtc(weekStartDateStr, '00:00');
+    const weekEnd = jakartaDateTimeToUtc(orderDayDateString(weekStart, 6), '23:59');
+
+    const orderDeadline = sessionDeadlineUtc({
+      weekStart,
+      dayOfWeek,
+      mealSlot: input.mealSlot,
+      windows: scheduleSettings.windows,
+      hoursBeforeChefStart: scheduleSettings.orderCutoffHours,
+    });
+    if (isPastDeadline(now, orderDeadline)) {
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: `Pesanan ditolak: batas pemesanan untuk tanggal ${input.orderDate} sesi ${input.mealSlot} sudah lewat`,
+          },
+        },
+        409,
+      );
+    }
+
+    const quantity = input.quantity ?? 1;
+    const dayPrice = singleMenu.price;
+    const totalAmount = dayPrice * quantity + deliveryFeePerDay;
+    const sanitizedNote = sanitizeNote(input.note);
+
+    const order = await db.$transaction(async (tx) => {
+      const createdOrder = await tx.order.create({
+        data: {
+          userId,
+          weeklyPackageId: null,
+          status: 'PENDING_PAYMENT',
+          totalAmount,
+          deliveryFee: deliveryFeePerDay,
+          weekStart,
+          weekEnd,
+          orderDays: {
+            create: [
+              {
+                singleMenuId: singleMenu.id,
+                dayOfWeek,
+                mealSlot: input.mealSlot,
+                quantity,
+                status: 'SCHEDULED',
+                dayPrice,
+                deliveryFee: deliveryFeePerDay,
+                note: sanitizedNote,
+              },
+            ],
+          },
+        },
+        include: { orderDays: { orderBy: [{ dayOfWeek: 'asc' }, { mealSlot: 'asc' }] } },
+      });
+      return {
+        ...createdOrder,
+        weekStart: createdOrder.weekStart.toISOString(),
+        weekEnd: createdOrder.weekEnd.toISOString(),
+        createdAt: createdOrder.createdAt.toISOString(),
+        updatedAt: createdOrder.updatedAt.toISOString(),
+      };
+    });
+
+    return c.json(OrderResponseSchema.parse(order), 201);
+  }
 
   // Validasi paket published dan ada.
   const pkg = await db.weeklyPackage.findUnique({
@@ -280,7 +395,6 @@ app.openapi(createOrderRoute, async (c) => {
   }
 
   // Validasi hari/sesi yang dipilih ada di paket, dan hitung total dari SERVER (P-03).
-  const now = new Date();
   const weekStart = new Date(pkg.weekStart);
   const weekEnd = new Date(pkg.weekEnd);
   if (now < weekStart || now > weekEnd) {
@@ -289,8 +403,6 @@ app.openapi(createOrderRoute, async (c) => {
       409,
     );
   }
-
-  const scheduleSettings = await loadScheduleSettings();
 
   // Key paket per (hari, sesi).
   const dayMap = new Map<string, typeof pkg.packageDays[0]>();
@@ -305,7 +417,14 @@ app.openapi(createOrderRoute, async (c) => {
     dayPrice: number;
     deliveryFee: number;
   }> = [];
-  let totalAmount = 0;
+
+  const useFixedWeeklyPricing = pkg.price > 0;
+  // Harga per sesi paket mingguan = harga fix / 12 (6 hari x 2 sesi), presisi 2 angka di belakang koma.
+  const perSessionExact = useFixedWeeklyPricing
+    ? Math.round((pkg.price / 12) * 100) / 100
+    : 0;
+  const baseFloorPrice = useFixedWeeklyPricing ? Math.floor(perSessionExact) : 0;
+
   for (const day of input.days) {
     const key = `${day.dayOfWeek}-${day.mealSlot}`;
     const pkgDay = dayMap.get(key);
@@ -320,8 +439,7 @@ app.openapi(createOrderRoute, async (c) => {
         400,
       );
     }
-    // Tolak paket lama yang harga sesinya masih 0 (hasil backfill migrasi).
-    if (pkgDay.price <= 0) {
+    if (!useFixedWeeklyPricing && pkgDay.price <= 0) {
       return c.json(
         {
           error: {
@@ -353,17 +471,18 @@ app.openapi(createOrderRoute, async (c) => {
       );
     }
 
-    // dayPrice = harga sesi paket + jumlah item (dihitung server, bukan dari klien).
-    let itemsPrice = 0;
-    for (const item of pkgDay.packageItems) {
-      itemsPrice += item.itemPrice;
-    }
-    const dayPrice = pkgDay.price + itemsPrice;
-    // Jumlah box per sesi (default 1 bila klien tidak mengirim).
     const quantity = day.quantity ?? 1;
-    // Total pesanan = (harga per box x jumlah box) + ongkir sesi.
-    // Ongkir TIDAK dikali jumlah box: satu sesi = satu kali antar.
-    totalAmount += dayPrice * quantity + deliveryFeePerDay;
+    let dayPrice: number;
+    if (useFixedWeeklyPricing) {
+      dayPrice = Math.round(perSessionExact);
+    } else {
+      let itemsPrice = 0;
+      for (const item of pkgDay.packageItems) {
+        itemsPrice += item.itemPrice;
+      }
+      dayPrice = pkgDay.price + itemsPrice;
+    }
+
     orderDaysInput.push({
       dayOfWeek: day.dayOfWeek,
       mealSlot: day.mealSlot,
@@ -371,6 +490,24 @@ app.openapi(createOrderRoute, async (c) => {
       dayPrice,
       deliveryFee: deliveryFeePerDay,
     });
+  }
+
+  // Untuk paket mingguan harga fix dengan quantity seragam 1 per sesi,
+  // distribusikan sisa pembulatan rupiah agar total makanan tepat = Math.round(perSessionExact * totalBoxes).
+  if (useFixedWeeklyPricing && orderDaysInput.every((od) => od.quantity === 1)) {
+    const totalBoxes = orderDaysInput.length;
+    const targetFoodTotal = Math.round(perSessionExact * totalBoxes);
+    const remainder = targetFoodTotal - baseFloorPrice * totalBoxes;
+    for (let i = 0; i < orderDaysInput.length; i++) {
+      orderDaysInput[i].dayPrice = baseFloorPrice + (i < remainder ? 1 : 0);
+    }
+  }
+
+  let totalAmount = 0;
+  for (const od of orderDaysInput) {
+    // Total pesanan = (harga per box x jumlah box) + ongkir sesi.
+    // Ongkir TIDAK dikali jumlah box: satu sesi = satu kali antar.
+    totalAmount += od.dayPrice * od.quantity + od.deliveryFee;
   }
   const totalDeliveryFee = deliveryFeePerDay * orderDaysInput.length;
 

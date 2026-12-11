@@ -22,6 +22,8 @@ import {
   formatJakartaDate,
   formatMealSlot,
   formatRupiah,
+  formatRupiahDecimal,
+  menuPhotoUrl,
 } from '@/lib/format';
 import { useAuth } from '../../providers';
 
@@ -259,18 +261,62 @@ export default function PackageDetailCheckoutPage() {
   }
 
   const classifiedError = checkoutError ? classifyCheckoutError(checkoutError) : null;
+  const packagePhotoSrc = menuPhotoUrl(pkg.imagePath);
+  const perSessionExact =
+    pkg.price > 0 ? Math.round((pkg.price / 12) * 100) / 100 : 0;
+  const selectedSlots = watchedSlots.filter((s) => s.selected);
+  const totalSelectedBoxes = selectedSlots.reduce(
+    (acc, s) => acc + (Number.isFinite(s.quantity) ? s.quantity : 1),
+    0,
+  );
+  const estimatedFoodTotal = Math.round(perSessionExact * totalSelectedBoxes);
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={
           <Link href="/packages" className="mb-1 inline-block text-xs font-medium text-emerald-700 hover:underline">
-            &larr; Kembali ke daftar paket
+            &larr; Kembali ke daftar menu &amp; paket
           </Link>
         }
         title={pkg.name}
         description={`Periode: ${formatJakartaDate(pkg.weekStart)} – ${formatJakartaDate(pkg.weekEnd)} (WIB)`}
       />
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid grid-cols-1 md:grid-cols-3">
+          {packagePhotoSrc ? (
+            <img
+              src={packagePhotoSrc}
+              alt={pkg.name}
+              className="h-52 w-full object-cover md:h-full"
+            />
+          ) : (
+            <div className="flex h-44 w-full items-center justify-center bg-slate-100 text-xs font-medium text-slate-500 md:h-full">
+              Foto Paket Mingguan
+            </div>
+          )}
+          <div className="flex flex-col justify-between p-5 md:col-span-2">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                  Paket 6 Hari &times; 2 Sesi (12 Sesi)
+                </span>
+                <span className="text-lg font-bold text-emerald-700">
+                  {formatRupiah(pkg.price)}
+                </span>
+              </div>
+              {pkg.description && (
+                <p className="text-sm text-slate-700">{pkg.description}</p>
+              )}
+            </div>
+            <p className="mt-4 text-xs text-slate-500">
+              Jika tidak memilih semua 12 sesi, harga dihitung proporsional per sesi (
+              {formatRupiahDecimal(perSessionExact)} / sesi) dikalikan jumlah sesi &amp; box yang Anda pilih.
+            </p>
+          </div>
+        </div>
+      </div>
 
       {classifiedError && (
         <div
@@ -335,6 +381,13 @@ export default function PackageDetailCheckoutPage() {
                           {...register(`slots.${index}.selected`)}
                           className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
                         />
+                        {dayMeta.imagePath && (
+                          <img
+                            src={menuPhotoUrl(dayMeta.imagePath) ?? ''}
+                            alt={dayMeta.menuName}
+                            className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                          />
+                        )}
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-slate-900">
@@ -355,7 +408,7 @@ export default function PackageDetailCheckoutPage() {
                                   key={item.id}
                                   className="rounded border border-slate-200 bg-white px-2 py-0.5"
                                 >
-                                  {item.menuItemName} ({formatRupiah(item.itemPrice)})
+                                  {item.menuItemName}
                                 </li>
                               ))}
                             </ul>
@@ -363,12 +416,10 @@ export default function PackageDetailCheckoutPage() {
                         </div>
                       </label>
 
-                      <div className="text-right text-sm font-semibold text-slate-900">
-                        {dayMeta.price > 0 ? (
-                          <span>{formatRupiah(dayMeta.price)} / box (sesi)</span>
-                        ) : (
-                          <span className="text-amber-700">Harga sesi belum diatur</span>
-                        )}
+                      <div className="text-right text-xs font-medium text-emerald-700">
+                        <span className="rounded-full bg-emerald-50 px-2.5 py-1">
+                          Termasuk Paket
+                        </span>
                       </div>
                     </div>
 
@@ -437,11 +488,23 @@ export default function PackageDetailCheckoutPage() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs text-slate-600">
-            Harga final per box dan ongkos kirim per sesi (berdasarkan jarak alamat) akan dihitung
-            otomatis oleh server dan ditampilkan di halaman rincian pesanan sebelum Anda membayar.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="space-y-1 text-xs text-slate-600">
+            {selectedSlots.length > 0 ? (
+              <p className="text-sm font-semibold text-slate-900">
+                Estimasi Makanan ({selectedSlots.length} sesi, {totalSelectedBoxes} box):{' '}
+                <span className="text-emerald-700">{formatRupiah(estimatedFoodTotal)}</span>
+              </p>
+            ) : (
+              <p className="text-sm font-medium text-slate-700">
+                Pilih minimal 1 hari dan sesi di atas.
+              </p>
+            )}
+            <p>
+              Ongkos kirim per sesi (berdasarkan jarak alamat) akan dihitung otomatis oleh server dan
+              ditampilkan sebelum pembayaran.
+            </p>
+          </div>
           <button
             type="submit"
             disabled={checkoutMutation.isPending || sortedPackageDays.length === 0}

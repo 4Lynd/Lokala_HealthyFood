@@ -961,4 +961,159 @@ describe('Orders (M4)', () => {
       expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
     });
   });
+
+  describe('Harga fix paket mingguan & Menu Sekali Pesan', () => {
+    it('menghitung harga paket mingguan proporsional dari harga fix / 12 (6 sesi & 12 sesi)', async () => {
+      await setDeliverySettings({ freeRadiusKm: 10, feePerKm: 3000, maxRadiusKm: null });
+      await setDefaultAddressCoords(USER_A_EMAIL, latitudeAtDistanceKm(12), TEST_DEPOT_LNG);
+      await setCutOff(23, 59);
+
+      const fixedWeekStart = new Date('2030-01-06T17:00:00.000Z'); // Senin 2030-01-07 00:00 WIB
+      const fixedWeekEnd = new Date('2030-01-13T16:59:59.000Z');
+      const fixedPkg = await db.weeklyPackage.create({
+        data: {
+          id: 'orders-test-fixed-pkg',
+          name: 'Paket Fix 350rb',
+          price: 350000,
+          isPublished: true,
+          weekStart: fixedWeekStart,
+          weekEnd: fixedWeekEnd,
+          deliveryDays: 6,
+          packageDays: {
+            create: [1, 2, 3, 4, 5, 6].flatMap((d) => [
+              { dayOfWeek: d, mealSlot: 'LUNCH' as const, price: 0, menuName: `Menu ${d} Siang` },
+              { dayOfWeek: d, mealSlot: 'DINNER' as const, price: 0, menuName: `Menu ${d} Malam` },
+            ]),
+          },
+        },
+      });
+
+      const prevCutoff = await db.setting.findUnique({ where: { key: 'order_cutoff_hours' } });
+      await db.setting.upsert({
+        where: { key: 'order_cutoff_hours' },
+        create: { key: 'order_cutoff_hours', value: 1 },
+        update: { value: 1 },
+      });
+
+      try {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2030-01-07T01:00:00+07:00'));
+        const loginRes = await login(USER_A_EMAIL, TEST_PASSWORD);
+        const freshToken = (loginRes.body as { accessToken: string }).accessToken;
+
+        // Pilih 6 sesi (Senin, Rabu, Jumat pagi & sore)
+        const res6 = await postAuth(
+          '/api/v1/orders',
+          {
+            weeklyPackageId: fixedPkg.id,
+            days: [
+              { dayOfWeek: 1, mealSlot: 'LUNCH', quantity: 1 },
+              { dayOfWeek: 1, mealSlot: 'DINNER', quantity: 1 },
+              { dayOfWeek: 3, mealSlot: 'LUNCH', quantity: 1 },
+              { dayOfWeek: 3, mealSlot: 'DINNER', quantity: 1 },
+              { dayOfWeek: 5, mealSlot: 'LUNCH', quantity: 1 },
+              { dayOfWeek: 5, mealSlot: 'DINNER', quantity: 1 },
+            ],
+          },
+          { Authorization: `Bearer ${freshToken}` },
+        );
+        expect(res6.status).toBe(201);
+        const body6 = res6.body as { totalAmount: number; deliveryFee: number };
+        // 350000 / 12 = 29166.67 -> x 6 = 175000 + ongkir 6 x 6000 (36000) = 211000
+        expect(body6.deliveryFee).toBe(36000);
+        expect(body6.totalAmount).toBe(211000);
+
+        // Pilih semua 12 sesi
+        const res12 = await postAuth(
+          '/api/v1/orders',
+          {
+            weeklyPackageId: fixedPkg.id,
+            days: [1, 2, 3, 4, 5, 6].flatMap((d) => [
+              { dayOfWeek: d, mealSlot: 'LUNCH', quantity: 1 },
+              { dayOfWeek: d, mealSlot: 'DINNER', quantity: 1 },
+            ]),
+          },
+          { Authorization: `Bearer ${freshToken}` },
+        );
+        expect(res12.status).toBe(201);
+        const body12 = res12.body as { totalAmount: number; deliveryFee: number };
+        expect(body12.deliveryFee).toBe(72000);
+        expect(body12.totalAmount).toBe(422000);
+      } finally {
+        vi.useRealTimers();
+        if (prevCutoff) {
+          await db.setting.update({
+            where: { key: 'order_cutoff_hours' },
+            data: { value: prevCutoff.value as object },
+          });
+        } else {
+          await db.setting.deleteMany({ where: { key: 'order_cutoff_hours' } });
+        }
+        await db.order.deleteMany({ where: { weeklyPackageId: fixedPkg.id } });
+        await db.weeklyPackage.delete({ where: { id: fixedPkg.id } });
+      }
+    });
+
+    it('membuat pesanan menu sekali pesan pada hari Senin-Sabtu dan menolak hari Minggu', async () => {
+      await setDeliverySettings({ freeRadiusKm: 10, feePerKm: 3000, maxRadiusKm: null });
+      await setDefaultAddressCoords(USER_A_EMAIL, latitudeAtDistanceKm(12), TEST_DEPOT_LNG);
+      await setCutOff(23, 59);
+
+      const singleMenu = await db.singleMenu.create({
+        data: {
+          name: 'Nasi Goreng Kampung Spesial',
+          description: 'Sekali pesan',
+          price: 35000,
+          isPublished: true,
+        },
+      });
+
+      try {
+        // 2030-01-07 adalah Senin (dayOfWeek = 1) di masa depan (bebas cut-off)
+        const okRes = await postAuth(
+          '/api/v1/orders',
+          {
+            singleMenuId: singleMenu.id,
+            orderDate: '2030-01-07',
+            mealSlot: 'DINNER',
+            quantity: 2,
+            note: 'Pedas sedang',
+          },
+          { Authorization: `Bearer ${userAAccessToken}` },
+        );
+        expect(okRes.status).toBe(201);
+        const okBody = okRes.body as {
+          id: string;
+          totalAmount: number;
+          deliveryFee: number;
+          orderDays: Array<{ dayOfWeek: number; mealSlot: string; quantity: number; dayPrice: number }>;
+        };
+        expect(okBody.deliveryFee).toBe(6000);
+        expect(okBody.totalAmount).toBe(35000 * 2 + 6000);
+        expect(okBody.orderDays[0].dayOfWeek).toBe(1);
+        expect(okBody.orderDays[0].mealSlot).toBe('DINNER');
+        expect(okBody.orderDays[0].quantity).toBe(2);
+
+        // 2030-01-06 adalah Minggu (tutup)
+        const sundayRes = await postAuth(
+          '/api/v1/orders',
+          {
+            singleMenuId: singleMenu.id,
+            orderDate: '2030-01-06',
+            mealSlot: 'LUNCH',
+            quantity: 1,
+          },
+          { Authorization: `Bearer ${userAAccessToken}` },
+        );
+        expect(sundayRes.status).toBe(400);
+        expect((sundayRes.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+      } finally {
+        await db.orderDay.deleteMany({ where: { singleMenuId: singleMenu.id } });
+        await db.order.deleteMany({
+          where: { weeklyPackageId: null, orderDays: { none: {} } },
+        });
+        await db.singleMenu.delete({ where: { id: singleMenu.id } });
+      }
+    });
+  });
 });

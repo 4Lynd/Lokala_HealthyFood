@@ -9,13 +9,15 @@ import { jakartaDateTimeToUtc, orderDayDateString, type MealSlot } from '@lokala
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
-import { apiClient, type paths } from '@/lib/api-client';
+import { AdminSingleMenusSection } from '@/components/admin-single-menus-section';
+import { apiClient, uploadAuthorizedFormData, type paths } from '@/lib/api-client';
 import {
   extractApiError,
   formatDayOfWeek,
   formatJakartaDate,
   formatMealSlot,
   formatRupiah,
+  menuPhotoUrl,
 } from '@/lib/format';
 
 type AdminPackageDetail =
@@ -81,7 +83,7 @@ const DaySlotEditorSchema = z.object({
   price: z
     .number({ invalid_type_error: 'Harga dasar sesi harus berupa angka' })
     .int({ message: 'Harga dasar sesi harus bilangan bulat' })
-    .positive({ message: 'Harga dasar sesi harus lebih dari Rp0' })
+    .nonnegative({ message: 'Harga dasar sesi tidak boleh negatif' })
     .max(1_000_000_000),
   dailyQuotaText: z
     .string()
@@ -91,10 +93,6 @@ const DaySlotEditorSchema = z.object({
     .array(
       z.object({
         menuItemName: z.string().trim().min(1, { message: 'Nama item wajib diisi' }),
-        itemPrice: z
-          .number({ invalid_type_error: 'Harga item harus berupa angka' })
-          .int({ message: 'Harga item harus bilangan bulat' })
-          .positive({ message: 'Harga item harus lebih dari Rp0' }),
       }),
     )
     .min(1, { message: 'Minimal satu item menu dalam satu box' }),
@@ -128,8 +126,8 @@ function buildInitialPackageDays(mode: 'full_week' | 'single_slot') {
         description: 'Menu sehat segar dimasak pagi',
         dailyQuota: 50,
         packageItems: [
-          { menuItemName: 'Nasi merah organik', itemPrice: 10000 },
-          { menuItemName: 'Dada ayam panggang rempah', itemPrice: 15000 },
+          { menuItemName: 'Nasi merah organik', itemPrice: 0 },
+          { menuItemName: 'Dada ayam panggang rempah', itemPrice: 0 },
         ],
       },
     ];
@@ -146,8 +144,8 @@ function buildInitialPackageDays(mode: 'full_week' | 'single_slot') {
       description: `Paket makan siang sehat hari ${dayLabel}`,
       dailyQuota: 50,
       packageItems: [
-        { menuItemName: 'Karbohidrat sehat', itemPrice: 10000 },
-        { menuItemName: 'Lauk protein utama & sayur', itemPrice: 15000 },
+        { menuItemName: 'Karbohidrat sehat', itemPrice: 0 },
+        { menuItemName: 'Lauk protein utama & sayur', itemPrice: 0 },
       ],
     });
     days.push({
@@ -158,8 +156,8 @@ function buildInitialPackageDays(mode: 'full_week' | 'single_slot') {
       description: `Paket makan malam sehat hari ${dayLabel}`,
       dailyQuota: 50,
       packageItems: [
-        { menuItemName: 'Karbohidrat sehat', itemPrice: 10000 },
-        { menuItemName: 'Lauk protein malam & sup sayur', itemPrice: 18000 },
+        { menuItemName: 'Karbohidrat sehat', itemPrice: 0 },
+        { menuItemName: 'Lauk protein malam & sup sayur', itemPrice: 0 },
       ],
     });
   }
@@ -175,6 +173,8 @@ export default function AdminPackagesPage() {
   const [confirmDeletePkgId, setConfirmDeletePkgId] = useState<string | null>(null);
   const [confirmDeleteDayId, setConfirmDeleteDayId] = useState<string | null>(null);
   const [editingSlot, setEditingSlot] = useState<ActiveSlotTarget | null>(null);
+  const [createPhotoFile, setCreatePhotoFile] = useState<File | null>(null);
+  const [slotPhotoFile, setSlotPhotoFile] = useState<File | null>(null);
 
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -245,7 +245,7 @@ export default function AdminPackagesPage() {
       description: '',
       price: 25000,
       dailyQuotaText: '50',
-      packageItems: [{ menuItemName: 'Nasi merah', itemPrice: 10000 }],
+      packageItems: [{ menuItemName: 'Nasi merah' }],
     },
   });
 
@@ -256,6 +256,7 @@ export default function AdminPackagesPage() {
 
   const openSlotEditor = (target: ActiveSlotTarget) => {
     setEditingSlot(target);
+    setSlotPhotoFile(null);
     if (target.existingDay) {
       slotForm.reset({
         menuName: target.existingDay.menuName,
@@ -267,9 +268,8 @@ export default function AdminPackagesPage() {
           target.existingDay.packageItems.length > 0
             ? target.existingDay.packageItems.map((it) => ({
                 menuItemName: it.menuItemName,
-                itemPrice: it.itemPrice,
               }))
-            : [{ menuItemName: 'Item utama', itemPrice: 15000 }],
+            : [{ menuItemName: 'Item utama' }],
       });
     } else {
       const dayLabel = formatDayOfWeek(target.dayOfWeek);
@@ -280,8 +280,8 @@ export default function AdminPackagesPage() {
         price: 25000,
         dailyQuotaText: '50',
         packageItems: [
-          { menuItemName: 'Karbohidrat sehat', itemPrice: 10000 },
-          { menuItemName: 'Protein & sayuran segar', itemPrice: 15000 },
+          { menuItemName: 'Karbohidrat sehat' },
+          { menuItemName: 'Protein & sayuran segar' },
         ],
       });
     }
@@ -313,12 +313,18 @@ export default function AdminPackagesPage() {
       if (!res.data) {
         throw new Error(extractApiError(res.error, 'Gagal membuat paket mingguan').message);
       }
+      if (createPhotoFile) {
+        const fd = new FormData();
+        fd.append('photo', createPhotoFile);
+        await uploadAuthorizedFormData(`/api/v1/admin/packages/${res.data.id}/photo`, fd);
+      }
       return res.data;
     },
     onSuccess: async (created) => {
       setErrorMessage(null);
       setBannerMessage(`Paket "${created.name}" berhasil dibuat.`);
       setShowCreateForm(false);
+      setCreatePhotoFile(null);
       setSelectedPackageId(created.id);
       createForm.reset();
       await refreshPackages();
@@ -426,6 +432,11 @@ export default function AdminPackagesPage() {
         throw new Error('Kuota harian harus lebih dari 0 atau dikosongkan');
       }
 
+      const itemsPayload = values.packageItems.map((it) => ({
+        menuItemName: it.menuItemName,
+        itemPrice: 0,
+      }));
+
       if (editingSlot.existingDay) {
         const res = await apiClient.PATCH('/api/v1/admin/packages/{id}/days/{dayId}', {
           params: {
@@ -436,11 +447,19 @@ export default function AdminPackagesPage() {
             description: values.description?.trim() ? values.description.trim() : null,
             price: values.price,
             dailyQuota,
-            packageItems: values.packageItems,
+            packageItems: itemsPayload,
           },
         });
         if (!res.data) {
           throw new Error(extractApiError(res.error, 'Gagal memperbarui menu sesi').message);
+        }
+        if (slotPhotoFile) {
+          const fd = new FormData();
+          fd.append('photo', slotPhotoFile);
+          await uploadAuthorizedFormData(
+            `/api/v1/admin/packages/${editingSlot.packageId}/days/${res.data.id}/photo`,
+            fd,
+          );
         }
         return res.data;
       }
@@ -454,11 +473,19 @@ export default function AdminPackagesPage() {
           description: values.description?.trim() ? values.description.trim() : null,
           price: values.price,
           dailyQuota,
-          packageItems: values.packageItems,
+          packageItems: itemsPayload,
         },
       });
       if (!res.data) {
         throw new Error(extractApiError(res.error, 'Gagal menambahkan menu sesi').message);
+      }
+      if (slotPhotoFile) {
+        const fd = new FormData();
+        fd.append('photo', slotPhotoFile);
+        await uploadAuthorizedFormData(
+          `/api/v1/admin/packages/${editingSlot.packageId}/days/${res.data.id}/photo`,
+          fd,
+        );
       }
       return res.data;
     },
@@ -468,6 +495,7 @@ export default function AdminPackagesPage() {
         `Menu ${formatDayOfWeek(savedDay.dayOfWeek)} (${formatMealSlot(savedDay.mealSlot)}) berhasil disimpan.`,
       );
       setEditingSlot(null);
+      setSlotPhotoFile(null);
       await refreshPackages();
     },
     onError: (err) => {
@@ -572,7 +600,7 @@ export default function AdminPackagesPage() {
                   htmlFor="create-price"
                   className="block text-sm font-semibold text-foreground"
                 >
-                  Harga Referensi Paket Mingguan (Rupiah)
+                  Harga Fix Paket Mingguan (Rupiah)
                 </label>
                 <input
                   id="create-price"
@@ -583,7 +611,7 @@ export default function AdminPackagesPage() {
                   className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
                 />
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Tagihan aktual pelanggan dihitung server dari harga tiap sesi + item per box.
+                  Harga fix untuk seluruh paket 6 hari &times; 2 sesi (12 sesi). Jika sebagian sesi dipilih, dihitung proporsional (harga fix &divide; 12).
                 </p>
                 {createForm.formState.errors.price && (
                   <p className="mt-1 text-xs font-medium text-red-800">
@@ -603,6 +631,19 @@ export default function AdminPackagesPage() {
                 placeholder="Penjelasan gizi seimbang, kalori rata-rata, dan bahan segar harian."
                 {...createForm.register('description')}
                 className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="create-pkg-photo" className="block text-sm font-semibold text-foreground">
+                Foto Makanan Paket Mingguan (Opsional, JPEG/PNG/WebP maks 5 MB)
+              </label>
+              <input
+                id="create-pkg-photo"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => setCreatePhotoFile(e.target.files?.[0] ?? null)}
+                className="mt-1.5 block w-full text-sm text-muted-foreground file:mr-3 file:rounded-pill file:border file:border-border file:bg-card file:px-4 file:py-2 file:text-xs file:font-semibold file:text-foreground hover:file:bg-muted"
               />
             </div>
 
@@ -892,7 +933,7 @@ export default function AdminPackagesPage() {
                     htmlFor="meta-price"
                     className="block text-xs font-semibold text-foreground"
                   >
-                    Harga Referensi (Rp)
+                    Harga Fix Paket Mingguan (Rp)
                   </label>
                   <input
                     id="meta-price"
@@ -966,6 +1007,55 @@ export default function AdminPackagesPage() {
               </div>
 
               <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3">
+                  <div className="flex items-center gap-3">
+                    {menuPhotoUrl(selectedPackage.imagePath) ? (
+                      <img
+                        src={menuPhotoUrl(selectedPackage.imagePath) ?? ''}
+                        alt={selectedPackage.name}
+                        className="h-14 w-20 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-14 w-20 items-center justify-center rounded-lg border border-dashed border-border bg-card text-[11px] text-muted-foreground">
+                        Tanpa Foto
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">Foto Paket Mingguan</p>
+                      <p className="text-xs text-muted-foreground">
+                        Tampil di kartu carousel halaman pelanggan.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center rounded-pill border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted">
+                    Tambah / Ganti Foto Paket
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const fd = new FormData();
+                          fd.append('photo', file);
+                          await uploadAuthorizedFormData(
+                            `/api/v1/admin/packages/${selectedPackage.id}/photo`,
+                            fd,
+                          );
+                          setErrorMessage(null);
+                          setBannerMessage('Foto paket mingguan berhasil diperbarui.');
+                          await refreshPackages();
+                        } catch (err) {
+                          setErrorMessage(
+                            err instanceof Error ? err.message : 'Gagal mengunggah foto paket',
+                          );
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
                 <Button type="submit" size="sm" disabled={updateMetaMutation.isPending}>
                   {updateMetaMutation.isPending ? 'Menyimpan...' : 'Simpan Informasi Paket'}
                 </Button>
@@ -1032,7 +1122,7 @@ export default function AdminPackagesPage() {
                     <input
                       id="slot-price"
                       type="number"
-                      min={1}
+                      min={0}
                       step={500}
                       {...slotForm.register('price', { valueAsNumber: true })}
                       className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
@@ -1082,6 +1172,28 @@ export default function AdminPackagesPage() {
                   />
                 </div>
 
+                <div>
+                  <label htmlFor="slot-photo" className="block text-xs font-semibold text-foreground">
+                    Foto Makanan Sesi (Opsional, JPEG/PNG/WebP maks 5 MB)
+                  </label>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                    {editingSlot.existingDay?.imagePath && (
+                      <img
+                        src={menuPhotoUrl(editingSlot.existingDay.imagePath) ?? ''}
+                        alt={editingSlot.existingDay.menuName}
+                        className="h-14 w-20 rounded-lg object-cover"
+                      />
+                    )}
+                    <input
+                      id="slot-photo"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => setSlotPhotoFile(e.target.files?.[0] ?? null)}
+                      className="block text-xs text-muted-foreground file:mr-3 file:rounded-pill file:border file:border-border file:bg-card file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-foreground hover:file:bg-muted"
+                    />
+                  </div>
+                </div>
+
                 {/* Daftar Item Menu per Box */}
                 <div className="space-y-3 rounded-2xl border border-border bg-muted/60 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1090,7 +1202,7 @@ export default function AdminPackagesPage() {
                         Daftar Komponen Item di Dalam 1 Box
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Total harga 1 box di server = Harga Dasar Sesi + jumlah seluruh Harga Item.
+                        Cukup tuliskan komponen lauk/sayur/karbohidrat; harga sudah termasuk harga fix paket / harga dasar sesi.
                       </p>
                     </div>
                     <Button
@@ -1098,7 +1210,7 @@ export default function AdminPackagesPage() {
                       variant="outline"
                       size="sm"
                       onClick={() =>
-                        itemsFieldArray.append({ menuItemName: '', itemPrice: 10000 })
+                        itemsFieldArray.append({ menuItemName: '' })
                       }
                     >
                       + Tambah Item Box
@@ -1111,7 +1223,7 @@ export default function AdminPackagesPage() {
                         key={field.id}
                         className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-12"
                       >
-                        <div className="sm:col-span-6">
+                        <div className="sm:col-span-10">
                           <label
                             htmlFor={`item-name-${index}`}
                             className="sr-only"
@@ -1131,31 +1243,6 @@ export default function AdminPackagesPage() {
                                 slotForm.formState.errors.packageItems[index]?.menuItemName
                                   ?.message
                               }
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="sm:col-span-4">
-                          <label
-                            htmlFor={`item-price-${index}`}
-                            className="sr-only"
-                          >
-                            Harga item {index + 1}
-                          </label>
-                          <input
-                            id={`item-price-${index}`}
-                            type="number"
-                            min={1}
-                            step={500}
-                            placeholder="Harga item (Rp)"
-                            {...slotForm.register(`packageItems.${index}.itemPrice`, {
-                              valueAsNumber: true,
-                            })}
-                            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-                          />
-                          {slotForm.formState.errors.packageItems?.[index]?.itemPrice && (
-                            <p className="mt-0.5 text-xs font-medium text-red-800">
-                              {slotForm.formState.errors.packageItems[index]?.itemPrice?.message}
                             </p>
                           )}
                         </div>
@@ -1230,20 +1317,27 @@ export default function AdminPackagesPage() {
 
                         {foundDay ? (
                           <>
-                            <div>
-                              <p className="font-semibold text-foreground">{foundDay.menuName}</p>
-                              {foundDay.description && (
-                                <p className="text-xs text-muted-foreground">
-                                  {foundDay.description}
-                                </p>
+                            <div className="flex items-start gap-3">
+                              {foundDay.imagePath && (
+                                <img
+                                  src={menuPhotoUrl(foundDay.imagePath) ?? ''}
+                                  alt={foundDay.menuName}
+                                  className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                                />
                               )}
+                              <div>
+                                <p className="font-semibold text-foreground">{foundDay.menuName}</p>
+                                {foundDay.description && (
+                                  <p className="text-xs text-muted-foreground">
+                                    {foundDay.description}
+                                  </p>
+                                )}
+                              </div>
                             </div>
 
                             <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
                               {foundDay.packageItems.map((it) => (
-                                <li key={it.id}>
-                                  {it.menuItemName} ({formatRupiah(it.itemPrice)})
-                                </li>
+                                <li key={it.id}>{it.menuItemName}</li>
                               ))}
                             </ul>
 
@@ -1337,6 +1431,8 @@ export default function AdminPackagesPage() {
           </div>
         </section>
       )}
+
+      <AdminSingleMenusSection />
     </div>
   );
 }

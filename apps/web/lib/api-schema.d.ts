@@ -760,6 +760,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -775,6 +776,7 @@ export interface paths {
                                 price: number;
                                 menuName: string;
                                 description: string | null;
+                                imagePath: string | null;
                                 dailyQuota: number | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -848,13 +850,15 @@ export interface paths {
                              * @enum {string}
                              */
                             mealSlot?: "LUNCH" | "DINNER";
-                            price: number;
+                            /** @default 0 */
+                            price?: number;
                             menuName: string;
                             description?: string | null;
                             dailyQuota?: number | null;
                             packageItems: {
                                 menuItemName: string;
-                                itemPrice: number;
+                                /** @default 0 */
+                                itemPrice?: number;
                             }[];
                         }[];
                     };
@@ -872,6 +876,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -887,6 +892,7 @@ export interface paths {
                                 price: number;
                                 menuName: string;
                                 description: string | null;
+                                imagePath: string | null;
                                 dailyQuota: number | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -981,6 +987,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -996,6 +1003,7 @@ export interface paths {
                                 price: number;
                                 menuName: string;
                                 description: string | null;
+                                imagePath: string | null;
                                 dailyQuota: number | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -1155,13 +1163,15 @@ export interface paths {
                              * @enum {string}
                              */
                             mealSlot?: "LUNCH" | "DINNER";
-                            price: number;
+                            /** @default 0 */
+                            price?: number;
                             menuName: string;
                             description?: string | null;
                             dailyQuota?: number | null;
                             packageItems: {
                                 menuItemName: string;
-                                itemPrice: number;
+                                /** @default 0 */
+                                itemPrice?: number;
                             }[];
                         }[];
                     };
@@ -1179,6 +1189,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -1194,6 +1205,7 @@ export interface paths {
                                 price: number;
                                 menuName: string;
                                 description: string | null;
+                                imagePath: string | null;
                                 dailyQuota: number | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -1304,6 +1316,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -1395,6 +1408,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -1478,13 +1492,15 @@ export interface paths {
                          * @enum {string}
                          */
                         mealSlot?: "LUNCH" | "DINNER";
-                        price: number;
+                        /** @default 0 */
+                        price?: number;
                         menuName: string;
                         description?: string | null;
                         dailyQuota?: number | null;
                         packageItems: {
                             menuItemName: string;
-                            itemPrice: number;
+                            /** @default 0 */
+                            itemPrice?: number;
                         }[];
                     };
                 };
@@ -1505,6 +1521,7 @@ export interface paths {
                             price: number;
                             menuName: string;
                             description: string | null;
+                            imagePath: string | null;
                             dailyQuota: number | null;
                             createdAt: string;
                             updatedAt: string;
@@ -1685,7 +1702,8 @@ export interface paths {
                         dailyQuota?: number | null;
                         packageItems?: {
                             menuItemName: string;
-                            itemPrice: number;
+                            /** @default 0 */
+                            itemPrice?: number;
                         }[];
                     };
                 };
@@ -1706,6 +1724,7 @@ export interface paths {
                             price: number;
                             menuName: string;
                             description: string | null;
+                            imagePath: string | null;
                             dailyQuota: number | null;
                             createdAt: string;
                             updatedAt: string;
@@ -1807,6 +1826,7 @@ export interface paths {
                             name: string;
                             description: string | null;
                             price: number;
+                            imagePath: string | null;
                             isPublished: boolean;
                             weekStart: string;
                             weekEnd: string;
@@ -1822,6 +1842,7 @@ export interface paths {
                                 price: number;
                                 menuName: string;
                                 description: string | null;
+                                imagePath: string | null;
                                 dailyQuota: number | null;
                                 createdAt: string;
                                 updatedAt: string;
@@ -1854,6 +1875,227 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/packages/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unggah foto paket mingguan (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Foto paket berhasil diunggah */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            weekStart: string;
+                            weekEnd: string;
+                            deliveryDays: number;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description File foto tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Paket tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/packages/{id}/days/{dayId}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unggah foto makanan untuk sesi paket (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    dayId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Foto sesi berhasil diunggah */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            weeklyPackageId: string;
+                            dayOfWeek: number;
+                            /** @enum {string} */
+                            mealSlot: "LUNCH" | "DINNER";
+                            price: number;
+                            menuName: string;
+                            description: string | null;
+                            imagePath: string | null;
+                            dailyQuota: number | null;
+                            createdAt: string;
+                            updatedAt: string;
+                            packageItems: {
+                                id: string;
+                                packageDayId: string;
+                                menuItemName: string;
+                                itemPrice: number;
+                                createdAt: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description File foto tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Sesi paket tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2312,7 +2554,7 @@ export interface paths {
                         "application/json": {
                             id: string;
                             userId: string;
-                            weeklyPackageId: string;
+                            weeklyPackageId: string | null;
                             /** @enum {string} */
                             status: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
                             totalAmount: number;
@@ -2324,6 +2566,7 @@ export interface paths {
                             orderDays: {
                                 id: string;
                                 orderId: string;
+                                singleMenuId: string | null;
                                 dayOfWeek: number;
                                 /** @enum {string} */
                                 mealSlot: "LUNCH" | "DINNER";
@@ -2404,6 +2647,14 @@ export interface paths {
                             /** @default 1 */
                             quantity?: number;
                         }[];
+                    } | {
+                        singleMenuId: string;
+                        orderDate: string;
+                        /** @enum {string} */
+                        mealSlot: "LUNCH" | "DINNER";
+                        /** @default 1 */
+                        quantity?: number;
+                        note?: string | null;
                     };
                 };
             };
@@ -2559,7 +2810,7 @@ export interface paths {
                         "application/json": {
                             id: string;
                             userId: string;
-                            weeklyPackageId: string;
+                            weeklyPackageId: string | null;
                             /** @enum {string} */
                             status: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
                             totalAmount: number;
@@ -2571,6 +2822,7 @@ export interface paths {
                             orderDays: {
                                 id: string;
                                 orderId: string;
+                                singleMenuId: string | null;
                                 dayOfWeek: number;
                                 /** @enum {string} */
                                 mealSlot: "LUNCH" | "DINNER";
@@ -4214,7 +4466,7 @@ export interface paths {
                             id: string;
                             userId: string;
                             customerEmail: string;
-                            weeklyPackageId: string;
+                            weeklyPackageId: string | null;
                             packageName: string;
                             /** @enum {string} */
                             status: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
@@ -4745,6 +4997,626 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/menu-photos/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ambil file foto menu makanan */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    filename: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File gambar menu */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Foto tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/menus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar menu makanan sekali pesan yang dipublikasikan */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar menu sekali pesan tersedia */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/menus/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail menu makanan sekali pesan */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Detail menu sekali pesan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Menu tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/menus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar seluruh menu sekali pesan (Admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Daftar seluruh menu sekali pesan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Buat menu sekali pesan baru (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        description?: string | null;
+                        price: number;
+                        /** @default false */
+                        isPublished?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Menu berhasil dibuat */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Input tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/menus/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Hapus menu sekali pesan (Admin) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Menu berhasil dihapus */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Menu tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Perbarui menu sekali pesan (Admin) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name?: string;
+                        description?: string | null;
+                        price?: number;
+                        /** @default false */
+                        isPublished?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Menu berhasil diperbarui */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Input tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Menu tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/menus/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unggah foto menu sekali pesan (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Foto menu berhasil diunggah */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            name: string;
+                            description: string | null;
+                            price: number;
+                            imagePath: string | null;
+                            isPublished: boolean;
+                            createdAt: string;
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description File foto tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Menu tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

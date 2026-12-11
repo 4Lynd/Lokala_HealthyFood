@@ -319,6 +319,7 @@ export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrd
       orderDays: {
         orderBy: [{ dayOfWeek: 'asc' }, { mealSlot: 'asc' }],
         include: {
+          singleMenu: { select: { name: true } },
           courierAssignment: {
             include: {
               courier: { select: { id: true, email: true } },
@@ -340,10 +341,15 @@ export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrd
       }
     }
 
+    const resolvedPackageName =
+      order.weeklyPackage?.name ??
+      order.orderDays[0]?.singleMenu?.name ??
+      'Menu Sekali Pesan';
+
     if (normalizedSearch) {
       const matchesId = order.id.toLowerCase().includes(normalizedSearch);
       const matchesEmail = order.user.email.toLowerCase().includes(normalizedSearch);
-      const matchesPkg = order.weeklyPackage.name.toLowerCase().includes(normalizedSearch);
+      const matchesPkg = resolvedPackageName.toLowerCase().includes(normalizedSearch);
       const matchesInv = order.invoice?.invoiceNo.toLowerCase().includes(normalizedSearch) ?? false;
       if (!matchesId && !matchesEmail && !matchesPkg && !matchesInv) {
         continue;
@@ -388,7 +394,7 @@ export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrd
       userId: order.userId,
       customerEmail: order.user.email,
       weeklyPackageId: order.weeklyPackageId,
-      packageName: order.weeklyPackage.name,
+      packageName: resolvedPackageName,
       status: order.status,
       totalAmount: order.totalAmount,
       deliveryFee: order.deliveryFee,

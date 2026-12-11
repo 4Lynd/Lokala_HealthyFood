@@ -15,10 +15,12 @@ const PackageItemBaseSchema = z.object({
   itemPrice: z
     .number()
     .int({ message: 'Harga harus bilangan bulat' })
-    .positive({ message: 'Harga harus lebih dari 0' })
+    .nonnegative({ message: 'Harga tidak boleh negatif' })
     .refine((val) => val <= 1_000_000_000, {
       message: 'Harga terlalu besar (maks 1 miliar rupiah)',
-    }),
+    })
+    .optional()
+    .default(0),
 });
 
 const PackageDayBaseSchema = z.object({
@@ -31,10 +33,12 @@ const PackageDayBaseSchema = z.object({
   price: z
     .number()
     .int({ message: 'Harga sesi harus bilangan bulat' })
-    .positive({ message: 'Harga sesi harus lebih dari 0' })
+    .nonnegative({ message: 'Harga sesi tidak boleh negatif' })
     .refine((val) => val <= 1_000_000_000, {
       message: 'Harga sesi terlalu besar (maks 1 miliar rupiah)',
-    }),
+    })
+    .optional()
+    .default(0),
   menuName: z.string().min(1, { message: 'Nama menu harian wajib diisi' }),
   description: z.string().optional().nullable(),
   dailyQuota: z
@@ -80,6 +84,7 @@ export const PackageResponseSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   price: z.number(),
+  imagePath: z.string().nullable(),
   isPublished: z.boolean(),
   weekStart: z.string(),
   weekEnd: z.string(),

@@ -76,6 +76,20 @@ export function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
+export function formatRupiahDecimal(amount: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+export function menuPhotoUrl(imagePath: string | null | undefined): string | null {
+  if (!imagePath) return null;
+  return `/api/v1/menu-photos/${encodeURIComponent(imagePath)}`;
+}
+
 export function formatDeliveryFee(fee: number): string {
   if (fee === 0) return 'Gratis';
   return formatRupiah(fee);

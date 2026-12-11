@@ -7,6 +7,11 @@ import {
 } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
+import {
+  deleteMenuPhoto,
+  saveMenuPhoto,
+  validateMenuPhotoFile,
+} from '../../lib/menu-photo-storage';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 
 export const PackageItemResponseSchema = z.object({
@@ -25,6 +30,7 @@ export const PackageDayWithItemsResponseSchema = z.object({
   price: z.number().int(),
   menuName: z.string(),
   description: z.string().nullable(),
+  imagePath: z.string().nullable(),
   dailyQuota: z.number().int().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -42,7 +48,12 @@ export const PackageMessageResponseSchema = z.object({
 export const PackageDayCreateBodySchema = z.object({
   dayOfWeek: z.number().int().min(1).max(6),
   mealSlot: z.enum(['LUNCH', 'DINNER']).default('LUNCH'),
-  price: z.number().int().positive({ message: 'Harga sesi harus lebih dari 0' }),
+  price: z
+    .number()
+    .int({ message: 'Harga sesi harus bilangan bulat' })
+    .nonnegative({ message: 'Harga sesi tidak boleh negatif' })
+    .optional()
+    .default(0),
   menuName: z.string().min(1, { message: 'Nama menu harian wajib diisi' }),
   description: z.string().optional().nullable(),
   dailyQuota: z.number().int().positive().optional().nullable(),
@@ -50,7 +61,7 @@ export const PackageDayCreateBodySchema = z.object({
     .array(
       z.object({
         menuItemName: z.string().min(1, { message: 'Nama item menu wajib diisi' }),
-        itemPrice: z.number().int().positive(),
+        itemPrice: z.number().int().nonnegative().optional().default(0),
       }),
     )
     .min(1, { message: 'Minimal satu item menu per hari' }),
@@ -59,7 +70,11 @@ export const PackageDayCreateBodySchema = z.object({
 export const PackageDayUpdateBodySchema = z.object({
   dayOfWeek: z.number().int().min(1).max(6).optional(),
   mealSlot: z.enum(['LUNCH', 'DINNER']).optional(),
-  price: z.number().int().positive({ message: 'Harga sesi harus lebih dari 0' }).optional(),
+  price: z
+    .number()
+    .int({ message: 'Harga sesi harus bilangan bulat' })
+    .nonnegative({ message: 'Harga sesi tidak boleh negatif' })
+    .optional(),
   menuName: z.string().min(1).optional(),
   description: z.string().optional().nullable(),
   dailyQuota: z.number().int().positive().optional().nullable(),
@@ -67,7 +82,7 @@ export const PackageDayUpdateBodySchema = z.object({
     .array(
       z.object({
         menuItemName: z.string().min(1, { message: 'Nama item menu wajib diisi' }),
-        itemPrice: z.number().int().positive(),
+        itemPrice: z.number().int().nonnegative().optional().default(0),
       }),
     )
     .min(1, { message: 'Minimal satu item menu per hari' })
@@ -107,6 +122,7 @@ function serializePackageDay(day: {
   price: number;
   menuName: string;
   description: string | null;
+  imagePath: string | null;
   dailyQuota: number | null;
   createdAt: Date;
   updatedAt: Date;
@@ -126,6 +142,7 @@ function serializePackageDay(day: {
     price: day.price,
     menuName: day.menuName,
     description: day.description,
+    imagePath: day.imagePath,
     dailyQuota: day.dailyQuota,
     createdAt: day.createdAt.toISOString(),
     updatedAt: day.updatedAt.toISOString(),
@@ -138,6 +155,7 @@ function serializePackage(pkg: {
   name: string;
   description: string | null;
   price: number;
+  imagePath: string | null;
   isPublished: boolean;
   weekStart: Date;
   weekEnd: Date;
@@ -150,6 +168,7 @@ function serializePackage(pkg: {
     name: pkg.name,
     description: pkg.description,
     price: pkg.price,
+    imagePath: pkg.imagePath,
     isPublished: pkg.isPublished,
     weekStart: pkg.weekStart.toISOString(),
     weekEnd: pkg.weekEnd.toISOString(),
@@ -164,6 +183,7 @@ function serializePackageWithDays(pkg: {
   name: string;
   description: string | null;
   price: number;
+  imagePath: string | null;
   isPublished: boolean;
   weekStart: Date;
   weekEnd: Date;
@@ -904,6 +924,131 @@ app.openapi(listPublishedPackagesRoute, async (c) => {
     },
   });
   return c.json(packages.map(serializePackageWithDays), 200);
+});
+
+// ---- POST /api/v1/admin/packages/:id/photo (ADMIN) ----
+const uploadPackagePhotoRoute = createRoute({
+  method: 'post',
+  path: '/admin/packages/{id}/photo',
+  tags: ['Admin Packages'],
+  summary: 'Unggah foto paket mingguan (Admin)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  request: { params: PackageIdParamSchema },
+  responses: {
+    200: {
+      description: 'Foto paket berhasil diunggah',
+      content: { 'application/json': { schema: PackageResponseSchema } },
+    },
+    400: jsonErrorResponse('File foto tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Paket tidak ditemukan'),
+  },
+});
+
+app.openapi(uploadPackagePhotoRoute, async (c) => {
+  const { id } = c.req.valid('param');
+  const { id: userId } = c.get('user');
+  const existing = await db.weeklyPackage.findUnique({ where: { id } });
+  if (!existing) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Paket tidak ditemukan' } }, 404);
+  }
+
+  const formData = await c.req.formData().catch(() => null);
+  const photoEntry = formData?.get('photo');
+  if (!(photoEntry instanceof File)) {
+    return c.json(
+      { error: { code: 'VALIDATION_ERROR', message: 'Field photo wajib berupa file gambar' } },
+      400,
+    );
+  }
+
+  const validated = await validateMenuPhotoFile(photoEntry);
+  if (!validated.ok) {
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: validated.message } }, 400);
+  }
+
+  const fileName = await saveMenuPhoto(validated.type, validated.bytes);
+  const updated = await db.weeklyPackage.update({
+    where: { id },
+    data: { imagePath: fileName },
+  });
+  await deleteMenuPhoto(existing.imagePath);
+
+  await auditLog({
+    userId,
+    action: 'UPLOAD_PHOTO',
+    entityType: 'WeeklyPackage',
+    entityId: id,
+    newValues: { imagePath: fileName },
+  });
+
+  return c.json(serializePackage(updated), 200);
+});
+
+// ---- POST /api/v1/admin/packages/:id/days/:dayId/photo (ADMIN) ----
+const uploadPackageDayPhotoRoute = createRoute({
+  method: 'post',
+  path: '/admin/packages/{id}/days/{dayId}/photo',
+  tags: ['Admin Packages'],
+  summary: 'Unggah foto makanan untuk sesi paket (Admin)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  request: { params: PackageDayIdParamSchema },
+  responses: {
+    200: {
+      description: 'Foto sesi berhasil diunggah',
+      content: { 'application/json': { schema: PackageDayWithItemsResponseSchema } },
+    },
+    400: jsonErrorResponse('File foto tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Sesi paket tidak ditemukan'),
+  },
+});
+
+app.openapi(uploadPackageDayPhotoRoute, async (c) => {
+  const { id: packageId, dayId } = c.req.valid('param');
+  const { id: userId } = c.get('user');
+  const existing = await db.packageDay.findFirst({
+    where: { id: dayId, weeklyPackageId: packageId },
+  });
+  if (!existing) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'PackageDay tidak ditemukan' } }, 404);
+  }
+
+  const formData = await c.req.formData().catch(() => null);
+  const photoEntry = formData?.get('photo');
+  if (!(photoEntry instanceof File)) {
+    return c.json(
+      { error: { code: 'VALIDATION_ERROR', message: 'Field photo wajib berupa file gambar' } },
+      400,
+    );
+  }
+
+  const validated = await validateMenuPhotoFile(photoEntry);
+  if (!validated.ok) {
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: validated.message } }, 400);
+  }
+
+  const fileName = await saveMenuPhoto(validated.type, validated.bytes);
+  const updated = await db.packageDay.update({
+    where: { id: dayId },
+    data: { imagePath: fileName },
+    include: { packageItems: true },
+  });
+  await deleteMenuPhoto(existing.imagePath);
+
+  await auditLog({
+    userId,
+    action: 'UPLOAD_PHOTO',
+    entityType: 'PackageDay',
+    entityId: dayId,
+    newValues: { imagePath: fileName },
+  });
+
+  return c.json(serializePackageDay(updated), 200);
 });
 
 export default app;
