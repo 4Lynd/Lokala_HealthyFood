@@ -238,6 +238,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/me/address': ['get', 'put'],
       '/api/v1/orders': ['get', 'post'],
       '/api/v1/orders/{id}': ['get'],
+      '/api/v1/orders/{id}/cancel': ['post'],
       '/api/v1/orders/{id}/days/{dayId}/note': ['put'],
       '/api/v1/orders/{id}/pay': ['post'],
       '/api/v1/orders/{id}/invoice': ['get'],
@@ -259,7 +260,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(57);
+    expect(operationCount).toBe(58);
 
     const invoiceSchema =
       doc.paths['/api/v1/orders/{id}/invoice']?.get?.responses?.['200']?.content?.[

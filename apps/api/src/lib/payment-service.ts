@@ -49,9 +49,8 @@ export async function createPayment({
     throw new Error('INVALID_AMOUNT');
   }
 
-  // DEFAULT_PAY_WINDOW_HOURS: ASUMSI default 24 jam (perilaku lama, belum ada di PRD).
-  // Jendela bayar default perlu diputuskan (lihat STATUS.md Masalah terbuka).
-  const DEFAULT_PAY_WINDOW_HOURS = 24;
+  // DEFAULT_PAY_WINDOW_HOURS: batas waktu pembayaran default 2 jam.
+  const DEFAULT_PAY_WINDOW_HOURS = 2;
   const payWindowSetting = await db.setting.findUnique({
     where: { key: 'payment_window_hours' },
   });
@@ -287,6 +286,10 @@ export async function expireOverduePayments() {
           where: { id: p.order.id },
           data: { status: 'EXPIRED' },
         });
+        await tx.orderDay.updateMany({
+          where: { orderId: p.order.id, status: 'SCHEDULED' },
+          data: { status: 'CANCELLED' },
+        });
       }
       await statusLog(tx, {
         userId: null,
@@ -304,6 +307,61 @@ export async function expireOverduePayments() {
       });
     });
     results.push({ paymentId: p.id, orderId: p.orderId });
+  }
+  return results;
+}
+
+const DEFAULT_UNPAID_ORDER_EXPIRY_HOURS = 2;
+
+// ---- Job kedaluwarsa pesanan belum dibayar (tanpa Payment atau melewati batas 2 jam) ----
+export async function expireUnpaidOrders(expiryHours = DEFAULT_UNPAID_ORDER_EXPIRY_HOURS) {
+  const cutoff = new Date(Date.now() - expiryHours * 60 * 60 * 1000);
+  const overdueOrders = await db.order.findMany({
+    where: {
+      status: 'PENDING_PAYMENT',
+      createdAt: { lt: cutoff },
+      OR: [{ payment: null }, { payment: { status: 'PENDING' } }],
+    },
+    include: { payment: true },
+  });
+
+  const results: Array<{ orderId: string }> = [];
+  for (const order of overdueOrders) {
+    await db.$transaction(async (tx) => {
+      const updated = await tx.order.updateMany({
+        where: { id: order.id, status: 'PENDING_PAYMENT' },
+        data: { status: 'EXPIRED' },
+      });
+      if (updated.count === 0) return;
+
+      await tx.orderDay.updateMany({
+        where: { orderId: order.id, status: 'SCHEDULED' },
+        data: { status: 'CANCELLED' },
+      });
+
+      if (order.payment && order.payment.status === 'PENDING') {
+        await tx.payment.update({
+          where: { id: order.payment.id },
+          data: { status: 'EXPIRED' },
+        });
+        await statusLog(tx, {
+          userId: null,
+          entityType: 'Payment',
+          entityId: order.payment.id,
+          oldStatus: 'PENDING',
+          newStatus: 'EXPIRED',
+        });
+      }
+
+      await statusLog(tx, {
+        userId: null,
+        entityType: 'Order',
+        entityId: order.id,
+        oldStatus: 'PENDING_PAYMENT',
+        newStatus: 'EXPIRED',
+      });
+    });
+    results.push({ orderId: order.id });
   }
   return results;
 }

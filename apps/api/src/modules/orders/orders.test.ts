@@ -1116,4 +1116,73 @@ describe('Orders (M4)', () => {
       }
     });
   });
+
+  describe('POST /api/v1/orders/:id/cancel', () => {
+    it('401 tanpa token, 404 untuk pesanan milik user lain, 200 sukses membatalkan pesanan PENDING_PAYMENT, 409 jika sudah dibayar atau batal', async () => {
+      const noAuth = await postAuth(`/api/v1/orders/${testState.orderAId}/cancel`, {});
+      expect(noAuth.status).toBe(401);
+
+      // IDOR: user B tidak boleh melihat/membatalkan order user A
+      const idorRes = await postAuth(
+        `/api/v1/orders/${testState.orderAId}/cancel`,
+        {},
+        { Authorization: `Bearer ${userBAccessToken}` },
+      );
+      expect(idorRes.status).toBe(404);
+
+      // Buat order baru milik user A untuk dibatalkan
+      await setDeliverySettings({ freeRadiusKm: 10, feePerKm: 0, maxRadiusKm: null });
+      const createdRes = await postAuth(
+        '/api/v1/orders',
+        {
+          weeklyPackageId: packageId,
+          days: [{ dayOfWeek: 4, mealSlot: 'LUNCH', quantity: 1 }],
+        },
+        { Authorization: `Bearer ${userAAccessToken}` },
+      );
+      expect(createdRes.status).toBe(201);
+      const createdOrder = createdRes.body as { id: string };
+
+      try {
+        const cancelRes = await postAuth(
+          `/api/v1/orders/${createdOrder.id}/cancel`,
+          {},
+          { Authorization: `Bearer ${userAAccessToken}` },
+        );
+        expect(cancelRes.status).toBe(200);
+        const cancelBody = cancelRes.body as {
+          id: string;
+          status: string;
+          orderDays: Array<{ status: string }>;
+        };
+        expect(cancelBody.id).toBe(createdOrder.id);
+        expect(cancelBody.status).toBe('CANCELLED');
+        expect(cancelBody.orderDays.every((d) => d.status === 'CANCELLED')).toBe(true);
+
+        // Tidak bisa dibatalkan dua kali -> 409 CONFLICT
+        const cancelAgain = await postAuth(
+          `/api/v1/orders/${createdOrder.id}/cancel`,
+          {},
+          { Authorization: `Bearer ${userAAccessToken}` },
+        );
+        expect(cancelAgain.status).toBe(409);
+
+        // Order PAID tidak bisa dibatalkan lewat endpoint ini -> 409 CONFLICT
+        await db.order.update({
+          where: { id: createdOrder.id },
+          data: { status: 'PAID' },
+        });
+        const cancelPaid = await postAuth(
+          `/api/v1/orders/${createdOrder.id}/cancel`,
+          {},
+          { Authorization: `Bearer ${userAAccessToken}` },
+        );
+        expect(cancelPaid.status).toBe(409);
+      } finally {
+        await db.statusLog.deleteMany({ where: { entityId: createdOrder.id } });
+        await db.orderDay.deleteMany({ where: { orderId: createdOrder.id } });
+        await db.order.deleteMany({ where: { id: createdOrder.id } });
+      }
+    });
+  });
 });

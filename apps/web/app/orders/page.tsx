@@ -1,8 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import {
   extractApiError,
@@ -23,6 +24,9 @@ function statusBadgeClass(status: string): string {
 
 export default function OrdersListPage() {
   const { user, isBootstrapping } = useAuth();
+  const queryClient = useQueryClient();
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
 
   const ordersQuery = useQuery({
     queryKey: ['my-orders'],
@@ -34,6 +38,28 @@ export default function OrdersListPage() {
         throw new Error(parsed.message);
       }
       return res.data;
+    },
+  });
+
+  const cancelOrderMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      const res = await apiClient.POST('/api/v1/orders/{id}/cancel', {
+        params: { path: { id: orderId } },
+      });
+      if (!res.data) {
+        const parsed = extractApiError(res.error, 'Gagal membatalkan pesanan');
+        throw new Error(parsed.message);
+      }
+      return res.data;
+    },
+    onSuccess: async (updatedOrder) => {
+      setCancelError(null);
+      setConfirmingOrderId(null);
+      await queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+      await queryClient.invalidateQueries({ queryKey: ['order-detail', updatedOrder.id] });
+    },
+    onError: (err) => {
+      setCancelError(err instanceof Error ? err.message : 'Gagal membatalkan pesanan');
     },
   });
 
@@ -97,6 +123,15 @@ export default function OrdersListPage() {
         </div>
       )}
 
+      {cancelError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {cancelError}
+        </div>
+      )}
+
       {ordersQuery.data && ordersQuery.data.length === 0 && (
         <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
           <p>Anda belum memiliki pesanan.</p>
@@ -143,12 +178,47 @@ export default function OrdersListPage() {
                   <p className="mt-0.5 text-base font-bold text-slate-900">
                     Total: {formatRupiah(order.totalAmount)}
                   </p>
-                  <Link
-                    href={`/orders/${order.id}`}
-                    className="mt-2 inline-block rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-                  >
-                    {order.status === 'PENDING_PAYMENT' ? 'Lanjut Bayar' : 'Lihat Detail'}
-                  </Link>
+                  <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                    {order.status === 'PENDING_PAYMENT' && (
+                      confirmingOrderId === order.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={cancelOrderMutation.isPending}
+                            onClick={() => cancelOrderMutation.mutate(order.id)}
+                            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {cancelOrderMutation.isPending ? 'Membatalkan...' : 'Ya, Batalkan'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancelOrderMutation.isPending}
+                            onClick={() => setConfirmingOrderId(null)}
+                            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError(null);
+                            setConfirmingOrderId(order.id);
+                          }}
+                          className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          Batalkan Pesanan
+                        </button>
+                      )
+                    )}
+                    <Link
+                      href={`/orders/${order.id}`}
+                      className="inline-block rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                    >
+                      {order.status === 'PENDING_PAYMENT' ? 'Lanjut Bayar' : 'Lihat Detail'}
+                    </Link>
+                  </div>
                 </div>
               </div>
             </article>

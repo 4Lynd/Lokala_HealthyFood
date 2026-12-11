@@ -254,7 +254,7 @@ function SidebarPanelContent({
   return (
     <div className="flex h-full flex-col bg-card text-card-foreground">
       {/* Brand Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+      <div className="flex min-h-[84px] items-center justify-between gap-3 border-b border-border px-5 py-4">
         <div className="min-w-0">
           <Link
             href="/"

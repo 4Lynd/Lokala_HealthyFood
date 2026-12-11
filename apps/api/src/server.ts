@@ -1,8 +1,10 @@
 import { serve } from '@hono/node-server';
 import { app } from './index';
+import { expireOverduePayments, expireUnpaidOrders } from './lib/payment-service';
 
 const DEFAULT_API_PORT = 3001;
 const HOSTNAME = '127.0.0.1';
+const ORDER_EXPIRY_INTERVAL_MS = 60 * 1000; // Jalankan tiap 1 menit
 
 function resolvePort(raw: string | undefined): number {
   if (!raw) return DEFAULT_API_PORT;
@@ -15,6 +17,15 @@ function resolvePort(raw: string | undefined): number {
 
 const port = resolvePort(process.env.API_PORT);
 
+async function runOrderExpirySweep() {
+  try {
+    await expireOverduePayments();
+    await expireUnpaidOrders();
+  } catch (err) {
+    console.error('Gagal menjalankan job kedaluwarsa pesanan:', err);
+  }
+}
+
 serve(
   {
     fetch: app.fetch,
@@ -23,5 +34,10 @@ serve(
   },
   (info) => {
     console.log(`Lokala API listening on http://${HOSTNAME}:${info.port}`);
+    void runOrderExpirySweep();
+    const timer = setInterval(() => {
+      void runOrderExpirySweep();
+    }, ORDER_EXPIRY_INTERVAL_MS);
+    timer.unref();
   },
 );

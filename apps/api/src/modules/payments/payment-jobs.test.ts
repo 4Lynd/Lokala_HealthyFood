@@ -3,6 +3,7 @@ import { PrismaClient } from '@lokala/db';
 import {
   createPayment,
   expireOverduePayments,
+  expireUnpaidOrders,
   markPaidAndIssueInvoice,
   reconcilePendingPayments,
 } from '../../lib/payment-service';
@@ -485,6 +486,67 @@ describe('expireOverduePayments dan reconcilePendingPayments (M5)', () => {
       expect(payment).not.toBeNull();
       if (!payment) throw new Error('payment tidak ditemukan');
       expect(payment.status).toBe('PENDING');
+    });
+  });
+
+  describe('expireUnpaidOrders (2 jam tanpa pembayaran)', () => {
+    it('order PENDING_PAYMENT > 2 jam tanpa Payment otomatis EXPIRED & OrderDay CANCELLED, < 2 jam tetap PENDING_PAYMENT', async () => {
+      const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000);
+      const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000);
+
+      const oldOrder = await db.order.create({
+        data: {
+          userId: testState.userId,
+          weeklyPackageId: testState.packageId,
+          status: 'PENDING_PAYMENT',
+          totalAmount: 100000,
+          weekStart: new Date('2026-12-14T00:00:00Z'),
+          weekEnd: new Date('2026-12-19T00:00:00Z'),
+          createdAt: threeHoursAgo,
+          orderDays: {
+            create: [{ dayOfWeek: 1, mealSlot: 'LUNCH', quantity: 1, status: 'SCHEDULED', dayPrice: 100000 }],
+          },
+        },
+      });
+
+      const freshOrder = await db.order.create({
+        data: {
+          userId: testState.userId,
+          weeklyPackageId: testState.packageId,
+          status: 'PENDING_PAYMENT',
+          totalAmount: 100000,
+          weekStart: new Date('2026-12-14T00:00:00Z'),
+          weekEnd: new Date('2026-12-19T00:00:00Z'),
+          createdAt: thirtyMinsAgo,
+          orderDays: {
+            create: [{ dayOfWeek: 2, mealSlot: 'LUNCH', quantity: 1, status: 'SCHEDULED', dayPrice: 100000 }],
+          },
+        },
+      });
+
+      try {
+        const results = await expireUnpaidOrders(2);
+        expect(results.some((r) => r.orderId === oldOrder.id)).toBe(true);
+        expect(results.some((r) => r.orderId === freshOrder.id)).toBe(false);
+
+        const oldAfter = await db.order.findUnique({
+          where: { id: oldOrder.id },
+          include: { orderDays: true },
+        });
+        expect(oldAfter?.status).toBe('EXPIRED');
+        expect(oldAfter?.orderDays.every((d) => d.status === 'CANCELLED')).toBe(true);
+
+        const freshAfter = await db.order.findUnique({
+          where: { id: freshOrder.id },
+          include: { orderDays: true },
+        });
+        expect(freshAfter?.status).toBe('PENDING_PAYMENT');
+        expect(freshAfter?.orderDays.every((d) => d.status === 'SCHEDULED')).toBe(true);
+      } finally {
+        await db.statusLog.deleteMany({ where: { entityId: { in: [oldOrder.id, freshOrder.id] } } });
+        await db.orderDay.deleteMany({ where: { orderId: { in: [oldOrder.id, freshOrder.id] } } });
+        await db.order.deleteMany({ where: { id: { in: [oldOrder.id, freshOrder.id] } } });
+      }
     });
   });
 });

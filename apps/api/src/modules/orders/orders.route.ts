@@ -700,5 +700,122 @@ app.openapi(updateOrderNoteRoute, async (c) => {
   return c.json({ id: updated.id, note: updated.note }, 200);
 });
 
+const cancelUnpaidOrderRoute = createRoute({
+  method: 'post',
+  path: '/orders/{id}/cancel',
+  tags: ['Orders'],
+  summary: 'Batalkan pesanan yang belum dibayar milik user',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('USER')] as const,
+  request: {
+    params: OrderIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Pesanan berhasil dibatalkan',
+      content: {
+        'application/json': {
+          schema: OrderDetailResponseSchema,
+        },
+      },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Pesanan tidak ditemukan'),
+    409: jsonErrorResponse('Pesanan tidak dapat dibatalkan'),
+  },
+});
+
+// ---- POST /api/v1/orders/:id/cancel (USER: batalkan pesanan PENDING_PAYMENT milik sendiri) ----
+app.openapi(cancelUnpaidOrderRoute, async (c) => {
+  const { id } = c.req.valid('param');
+  const { id: userId } = c.get('user');
+
+  const existing = await db.order.findUnique({
+    where: { id, userId },
+    include: { payment: true },
+  });
+  if (!existing) {
+    return c.json(
+      { error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan' } },
+      404,
+    );
+  }
+  if (existing.status !== 'PENDING_PAYMENT') {
+    return c.json(
+      {
+        error: {
+          code: 'CONFLICT',
+          message: 'Hanya pesanan yang belum dibayar yang dapat dibatalkan',
+        },
+      },
+      409,
+    );
+  }
+
+  const updatedOrder = await db.$transaction(async (tx) => {
+    const claimed = await tx.order.updateMany({
+      where: { id: existing.id, userId, status: 'PENDING_PAYMENT' },
+      data: { status: 'CANCELLED' },
+    });
+    if (claimed.count === 0) {
+      return null;
+    }
+
+    await tx.orderDay.updateMany({
+      where: { orderId: existing.id, status: 'SCHEDULED' },
+      data: { status: 'CANCELLED' },
+    });
+
+    if (existing.payment && existing.payment.status === 'PENDING') {
+      await tx.payment.update({
+        where: { id: existing.payment.id },
+        data: { status: 'EXPIRED' },
+      });
+      await tx.statusLog.create({
+        data: {
+          userId,
+          entityType: 'Payment',
+          entityId: existing.payment.id,
+          oldStatus: 'PENDING',
+          newStatus: 'EXPIRED',
+        },
+      });
+    }
+
+    await tx.statusLog.create({
+      data: {
+        userId,
+        entityType: 'Order',
+        entityId: existing.id,
+        oldStatus: 'PENDING_PAYMENT',
+        newStatus: 'CANCELLED',
+      },
+    });
+
+    return tx.order.findUnique({
+      where: { id: existing.id },
+      include: {
+        orderDays: { orderBy: { dayOfWeek: 'asc' } },
+        payment: true,
+      },
+    });
+  });
+
+  if (!updatedOrder) {
+    return c.json(
+      {
+        error: {
+          code: 'CONFLICT',
+          message: 'Pesanan sudah berubah status dan tidak dapat dibatalkan',
+        },
+      },
+      409,
+    );
+  }
+
+  return c.json(serializeOrderDetail(updatedOrder), 200);
+});
+
 export default app;
 export { app };

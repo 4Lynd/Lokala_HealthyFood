@@ -9,16 +9,18 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, eyebrow, actions }: PageHeaderProps) {
   return (
-    <header className="sticky top-[67px] z-20 -mx-4 -mt-6 mb-6 border-b border-border/60 bg-background/95 px-4 py-4 shadow-sm backdrop-blur-sm sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:-mt-8 lg:mb-8 lg:px-8 lg:py-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+    <header className="sticky top-[67px] z-20 -mx-4 -mt-6 mb-6 border-b border-border/60 bg-background/95 px-4 py-4 shadow-sm backdrop-blur-sm sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:-mt-8 lg:mb-8 lg:flex lg:min-h-[84px] lg:items-center lg:px-8 lg:py-4">
+      <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="min-w-0">
           {eyebrow}
-          <h1 className="font-heading text-2xl font-semibold text-primary sm:text-3xl">{title}</h1>
+          <h1 className="font-heading text-xl font-semibold leading-tight text-primary sm:text-[24px]">
+            {title}
+          </h1>
           {description && (
-            <p className="mt-1 text-sm text-muted-foreground sm:text-[15px]">{description}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">{description}</p>
           )}
         </div>
-        {actions && <div className="flex flex-wrap items-end gap-2.5">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
     </header>
   );

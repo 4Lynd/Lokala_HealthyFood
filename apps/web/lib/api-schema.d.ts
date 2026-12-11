@@ -3009,6 +3009,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batalkan pesanan yang belum dibayar milik user */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pesanan berhasil dibatalkan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            userId: string;
+                            weeklyPackageId: string | null;
+                            /** @enum {string} */
+                            status: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
+                            totalAmount: number;
+                            deliveryFee: number;
+                            weekStart: string;
+                            weekEnd: string;
+                            createdAt: string;
+                            updatedAt: string;
+                            orderDays: {
+                                id: string;
+                                orderId: string;
+                                singleMenuId: string | null;
+                                dayOfWeek: number;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                quantity: number;
+                                /** @enum {string} */
+                                status: "SCHEDULED" | "CANCEL_PENDING" | "CANCELLED" | "IN_PRODUCTION" | "READY" | "OUT_FOR_DELIVERY" | "DELIVERED" | "FAILED";
+                                dayPrice: number;
+                                deliveryFee: number;
+                                note: string | null;
+                                createdAt: string;
+                                updatedAt: string;
+                            }[];
+                            payment: {
+                                id: string;
+                                orderId: string;
+                                /** @enum {string} */
+                                method: "QRIS" | "VA";
+                                /** @enum {string} */
+                                status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                                amount: number;
+                                providerRef: string | null;
+                                expiredAt: string | null;
+                                paidAt: string | null;
+                                metadata?: unknown;
+                                createdAt: string;
+                                updatedAt: string;
+                            } | null;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak dapat dibatalkan */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{id}/pay": {
         parameters: {
             query?: never;
