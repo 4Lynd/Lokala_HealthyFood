@@ -61,46 +61,8 @@ export class RealGoogleOAuthVerifier implements GoogleOAuthVerifier {
   }
 }
 
-/**
- * Verifier deterministik untuk pengembangan & pengujian tanpa jaringan.
- * Format token: "mock-google:<email>[|<sub>[|<name>[|<verified>]]]"
- */
-export class MockGoogleOAuthVerifier implements GoogleOAuthVerifier {
-  async verifyIdToken(idToken: string): Promise<GoogleIdentity | null> {
-    if (!idToken.startsWith('mock-google:')) {
-      return null;
-    }
-    const raw = idToken.slice('mock-google:'.length);
-    const [emailRaw, subRaw, nameRaw, verifiedRaw] = raw.split('|');
-    const email = (emailRaw ?? '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      return null;
-    }
-    const sub = subRaw?.trim() || `mock-sub-${email}`;
-    const name = nameRaw !== undefined ? nameRaw.trim() || null : 'Pelanggan Lokala';
-    const emailVerified = verifiedRaw === 'false' ? false : true;
-
-    return {
-      sub,
-      email,
-      emailVerified,
-      name,
-    };
-  }
-}
-
-const mockVerifier = new MockGoogleOAuthVerifier();
 const realVerifier = new RealGoogleOAuthVerifier();
 
-let overrideVerifier: GoogleOAuthVerifier | null = null;
-
 export function getGoogleOAuthVerifier(): GoogleOAuthVerifier {
-  if (overrideVerifier) {
-    return overrideVerifier;
-  }
-  return process.env.GOOGLE_OAUTH_PROVIDER === 'google' ? realVerifier : mockVerifier;
-}
-
-export function setGoogleOAuthVerifierForTest(verifier: GoogleOAuthVerifier | null): void {
-  overrideVerifier = verifier;
+  return realVerifier;
 }

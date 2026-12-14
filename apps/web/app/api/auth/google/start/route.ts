@@ -16,19 +16,16 @@ function resolvePublicOrigin(request: NextRequest): string {
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const origin = resolvePublicOrigin(request);
-  const provider = process.env.GOOGLE_OAUTH_PROVIDER ?? 'mock';
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
   if (
-    provider !== 'google' ||
     !clientId ||
     clientId === 'CHANGE_ME' ||
     !clientSecret ||
     clientSecret === 'CHANGE_ME'
   ) {
-    // Mode pengembangan/mock: arahkan ke panel simulasi Google OAuth di /login.
-    return NextResponse.redirect(new URL('/login?mockGoogle=1', origin));
+    return NextResponse.redirect(new URL('/login?googleError=not_configured', origin));
   }
 
   const state = randomUUID();

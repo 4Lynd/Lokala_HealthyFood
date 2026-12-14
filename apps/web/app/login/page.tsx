@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AuthLoginSchema, type AuthLoginInput } from '@lokala/shared';
 import { GoogleAuthButton } from '@/components/google-auth-button';
 import { Button } from '@/components/ui/button';
-import { bffGoogleAuth, bffLogin, getPostAuthRedirectPath } from '@/lib/api-client';
+import { bffLogin, getPostAuthRedirectPath } from '@/lib/api-client';
 import { useAuth } from '../providers';
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
@@ -27,12 +27,8 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const { setAuthenticatedUser } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [mockEmail, setMockEmail] = useState('pelanggan@gmail.com');
-  const [mockName, setMockName] = useState('Pelanggan Lokala');
-  const [isMockSubmitting, setIsMockSubmitting] = useState(false);
 
   const googleErrorCode = searchParams.get('googleError');
-  const showMockGoogle = searchParams.get('mockGoogle') === '1';
   const googleErrorMessage = googleErrorCode
     ? (GOOGLE_ERROR_MESSAGES[googleErrorCode] ?? GOOGLE_ERROR_MESSAGES.failed)
     : null;
@@ -55,25 +51,6 @@ function LoginContent() {
     }
     setAuthenticatedUser(res.data.user);
     router.push(getPostAuthRedirectPath(res.data.user));
-  };
-
-  const onMockGoogleSubmit = async () => {
-    setServerError(null);
-    setIsMockSubmitting(true);
-    try {
-      const cleanEmail = mockEmail.trim();
-      const cleanName = mockName.trim() || 'Pelanggan Lokala';
-      const idToken = `mock-google:${cleanEmail}|mock-sub-${cleanEmail}|${cleanName}`;
-      const res = await bffGoogleAuth({ idToken });
-      if (!res.ok) {
-        setServerError(res.message);
-        return;
-      }
-      setAuthenticatedUser(res.data.user);
-      router.push(getPostAuthRedirectPath(res.data.user));
-    } finally {
-      setIsMockSubmitting(false);
-    }
   };
 
   const activeError = serverError ?? googleErrorMessage;
@@ -100,42 +77,6 @@ function LoginContent() {
       <div className="mt-6">
         <GoogleAuthButton label="Masuk dengan Google (Pelanggan)" />
       </div>
-
-      {showMockGoogle && (
-        <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm">
-          <p className="font-semibold text-amber-950">Simulasi Google OAuth (Mode Lokal)</p>
-          <p className="mt-1 text-xs text-amber-900">
-            GOOGLE_OAUTH_PROVIDER masih mode mock. Masukkan email Google simulasi untuk menguji
-            alur pendaftaran & redirect.
-          </p>
-          <div className="mt-3 space-y-2.5">
-            <input
-              type="email"
-              value={mockEmail}
-              onChange={(e) => setMockEmail(e.target.value)}
-              placeholder="nama@gmail.com"
-              aria-label="Email Google simulasi"
-              className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm text-foreground"
-            />
-            <input
-              type="text"
-              value={mockName}
-              onChange={(e) => setMockName(e.target.value)}
-              placeholder="Nama Lengkap"
-              aria-label="Nama Google simulasi"
-              className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm text-foreground"
-            />
-            <Button
-              type="button"
-              disabled={isMockSubmitting}
-              onClick={onMockGoogleSubmit}
-              className="w-full"
-            >
-              {isMockSubmitting ? 'Memverifikasi...' : 'Lanjutkan Simulasi Google'}
-            </Button>
-          </div>
-        </div>
-      )}
 
       <div className="my-6 flex items-center gap-3">
         <div className="h-px flex-1 bg-border" />

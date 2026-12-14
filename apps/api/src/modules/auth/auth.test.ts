@@ -543,84 +543,28 @@ describe('Auth (M2)', () => {
   });
 
   describe('POST /api/v1/auth/google & PATCH /api/v1/me/profile', () => {
-    it('membuat user baru via Google OAuth dengan profileCompleted=false dan hasAddress=false', async () => {
-      const ts = Date.now();
-      const email = `google-new-${ts}@gmail.com`;
-      const res = await postAuth('/api/v1/auth/google', {
-        idToken: `mock-google:${email}|sub-new-${ts}|Budi Santoso`,
-      });
-      expect(res.status).toBe(200);
-      const body = res.body as {
-        accessToken: string;
-        refreshToken: string;
-        user: {
-          email: string;
-          role: string;
-          name: string | null;
-          profileCompleted: boolean;
-          hasAddress: boolean;
-        };
-      };
-      expect(body.accessToken).toBeTruthy();
-      expect(body.refreshToken).toBeTruthy();
-      expect(body.user.email).toBe(email);
-      expect(body.user.role).toBe('USER');
-      expect(body.user.name).toBe('Budi Santoso');
-      expect(body.user.profileCompleted).toBe(false);
-      expect(body.user.hasAddress).toBe(false);
-
-      // User Google-only tidak bisa login dengan email + password.
-      const passwordLogin = await login(email, TEST_PASSWORD);
-      expect(passwordLogin.status).toBe(401);
-    });
-
-    it('menautkan akun USER lama yang emailnya cocok secara otomatis', async () => {
-      const ts = Date.now();
-      const passwordHash = await hashPassword(TEST_PASSWORD);
-      const existing = await db.user.create({
-        data: { email: `google-link-${ts}@lokala.test`, passwordHash, role: 'USER' },
-      });
-      const res = await postAuth('/api/v1/auth/google', {
-        idToken: `mock-google:${existing.email}|sub-linked-${ts}|User Terhubung`,
-      });
-      expect(res.status).toBe(200);
-      const body = res.body as { user: { id: string; email: string } };
-      expect(body.user.id).toBe(existing.id);
-
-      const dbUser = await db.user.findUnique({ where: { id: existing.id } });
-      expect(dbUser?.googleId).toBe(`sub-linked-${ts}`);
-    });
-
-    it('menolak login Google untuk akun operasional (ADMIN) dengan 403', async () => {
-      const res = await postAuth('/api/v1/auth/google', {
-        idToken: `mock-google:${TEST_ADMIN_EMAIL}|sub-admin-1|Admin`,
-      });
-      expect(res.status).toBe(403);
-      expect((res.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
-    });
-
-    it('menolak token Google tidak valid atau email belum terverifikasi dengan 401', async () => {
+    it('menolak token Google tidak valid dengan 401', async () => {
       const invalid = await postAuth('/api/v1/auth/google', { idToken: 'bukan-token-google' });
       expect(invalid.status).toBe(401);
-
-      const unverified = await postAuth('/api/v1/auth/google', {
-        idToken: 'mock-google:unverified@gmail.com|sub-unv|Nama|false',
-      });
-      expect(unverified.status).toBe(401);
     });
 
     it('PATCH /api/v1/me/profile menyimpan data diri dan membolehkan nomor telepon sama antar user', async () => {
       const ts = Date.now();
-      const email1 = `prof1-${ts}@gmail.com`;
-      const email2 = `prof2-${ts}@gmail.com`;
-      const g1 = await postAuth('/api/v1/auth/google', {
-        idToken: `mock-google:${email1}|sub-p1-${ts}|User Satu`,
+      const email1 = `prof1-${ts}@lokala.test`;
+      const email2 = `prof2-${ts}@lokala.test`;
+      registeredEmails.push(email1, email2);
+      const u1Reg = await postAuth('/api/v1/register', {
+        email: email1,
+        password: TEST_PASSWORD,
       });
-      const g2 = await postAuth('/api/v1/auth/google', {
-        idToken: `mock-google:${email2}|sub-p2-${ts}|User Dua`,
+      const u2Reg = await postAuth('/api/v1/register', {
+        email: email2,
+        password: TEST_PASSWORD,
       });
-      const token1 = (g1.body as { accessToken: string }).accessToken;
-      const token2 = (g2.body as { accessToken: string }).accessToken;
+      expect(u1Reg.status).toBe(201);
+      expect(u2Reg.status).toBe(201);
+      const token1 = (u1Reg.body as { accessToken: string }).accessToken;
+      const token2 = (u2Reg.body as { accessToken: string }).accessToken;
 
       const patchProfile = async (token: string | undefined, payload: unknown) => {
         const res = await app.fetch(
