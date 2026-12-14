@@ -18,7 +18,7 @@ async function main() {
   const content = HEADER + astToString(ast);
 
   const here = dirname(fileURLToPath(import.meta.url));
-  const outPath = resolve(here, '../lib/api-schema.d.ts');
+  const outPath = resolve(here, '../../../packages/api-types/src/schema.d.ts');
   writeFileSync(outPath, content, 'utf8');
 }
 

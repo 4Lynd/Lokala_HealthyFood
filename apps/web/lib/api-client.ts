@@ -7,7 +7,7 @@ import {
   type AuthRegisterInput,
   type UserResponse,
 } from '@lokala/shared';
-import type { paths } from './api-schema';
+import type { paths } from '@lokala/api-types';
 
 export type { paths };
 

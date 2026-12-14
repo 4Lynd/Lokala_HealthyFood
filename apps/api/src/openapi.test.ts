@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { unlink } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { PrismaClient } from '@lokala/db';
+import { PROOF_DIR } from './modules/courier/trips/proof-storage';
 import {
   AddressResponseSchema,
   AdminAuditLogItemSchema,
@@ -13,10 +15,16 @@ import {
   AdminUserItemSchema,
   AssignmentGenerateResponseSchema,
   AssignmentListResponseSchema,
+  CourierDeliveriesResponseSchema,
   OrderResponseSchema,
   PackageResponseSchema,
   PayResponseSchema,
   RefundResponseSchema,
+  StopPatchResponseSchema,
+  TripCompleteResponseSchema,
+  TripCreateResponseSchema,
+  TripRoutesResponseSchema,
+  TripSelectRouteResponseSchema,
 } from '@lokala/shared';
 import { ErrorResponseSchema } from './lib/openapi';
 import { AuthTokenWithUserResponseSchema } from './modules/auth/auth.route';
@@ -247,6 +255,13 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/chef/recap': ['get'],
       '/api/v1/chef/days/{id}/start': ['post'],
       '/api/v1/chef/days/{id}/ready': ['post'],
+      '/api/v1/courier/deliveries': ['get'],
+      '/api/v1/courier/trips': ['post'],
+      '/api/v1/courier/trips/{id}/routes': ['get'],
+      '/api/v1/courier/trips/{id}/select-route': ['post'],
+      '/api/v1/courier/trips/{id}/complete': ['post'],
+      '/api/v1/courier/stops/{id}': ['patch'],
+      '/api/v1/courier/stops/{id}/proof': ['get'],
     };
 
     const actualPathKeys = Object.keys(doc.paths).sort();
@@ -260,7 +275,24 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(58);
+    expect(operationCount).toBe(65);
+
+    const proofOp = doc.paths['/api/v1/courier/stops/{id}/proof']?.get;
+    expect(proofOp?.responses?.['200']?.content?.['image/jpeg']?.schema).toEqual({
+      type: 'string',
+      format: 'binary',
+    });
+    expect(Object.keys(proofOp?.responses ?? {}).sort()).toEqual(['200', '401', '403', '404']);
+
+    const tripCreateOp = doc.paths['/api/v1/courier/trips']?.post;
+    expect(Object.keys(tripCreateOp?.responses ?? {}).sort()).toEqual([
+      '201',
+      '400',
+      '401',
+      '403',
+      '409',
+      '500',
+    ]);
 
     const invoiceSchema =
       doc.paths['/api/v1/orders/{id}/invoice']?.get?.responses?.['200']?.content?.[
@@ -290,7 +322,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
 
     const here = dirname(fileURLToPath(import.meta.url));
     const generatedSchema = readFileSync(
-      resolve(here, '../../web/lib/api-schema.d.ts'),
+      resolve(here, '../../../packages/api-types/src/schema.d.ts'),
       'utf8',
     );
     for (const path of Object.keys(expectedPaths)) {
@@ -752,6 +784,149 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       if (parsedErr.success) {
         expect(parsedErr.data.error.code).toBe('VALIDATION_ERROR');
       }
+    }
+  });
+
+  it('safeParse respons nyata modul courier/trips terhadap skema OpenAPI', async () => {
+    const { hashPassword } = await import('./lib/auth');
+    const passwordHash = await hashPassword(TEST_PASSWORD);
+    const courierEmail = 'openapi-test-courier@example.com';
+
+    const courier = await db.user.create({
+      data: { email: courierEmail, passwordHash, role: 'COURIER', name: 'OpenAPI Kurir' },
+    });
+
+    const weekStart = new Date('2027-06-07T00:00:00Z');
+    const weekEnd = new Date('2027-06-13T23:59:59Z');
+    const monday = '2027-06-07';
+
+    const order = await db.order.create({
+      data: {
+        userId,
+        weeklyPackageId: createdPackageId,
+        status: 'PAID',
+        totalAmount: 50000,
+        deliveryFee: 0,
+        weekStart,
+        weekEnd,
+      },
+    });
+    const orderDay = await db.orderDay.create({
+      data: {
+        orderId: order.id,
+        dayOfWeek: 1,
+        mealSlot: 'LUNCH',
+        quantity: 1,
+        status: 'READY',
+        dayPrice: 50000,
+      },
+    });
+    await db.courierAssignment.create({
+      data: { orderId: order.id, orderDayId: orderDay.id, courierId: courier.id },
+    });
+
+    let createdTripId = '';
+    try {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2027-06-07T10:30:00+07:00'));
+
+      const loginRes = await rawRequest('POST', '/api/v1/login', {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-rate-limit-key': `openapi-courier-login-${Date.now()}`,
+        },
+        body: JSON.stringify({ email: courierEmail, password: TEST_PASSWORD }),
+      });
+      expect(loginRes.status).toBe(200);
+      const courierToken = (loginRes.json as { accessToken: string }).accessToken;
+
+      const delivRes = await rawRequest('GET', `/api/v1/courier/deliveries?date=${monday}`, {
+        headers: { Authorization: `Bearer ${courierToken}` },
+      });
+      expect(delivRes.status).toBe(200);
+      expect(CourierDeliveriesResponseSchema.safeParse(delivRes.json).success).toBe(true);
+
+      const createRes = await rawRequest('POST', '/api/v1/courier/trips', {
+        headers: {
+          Authorization: `Bearer ${courierToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ date: monday, slot: 'LUNCH' }),
+      });
+      expect(createRes.status).toBe(201);
+      const parsedCreate = TripCreateResponseSchema.safeParse(createRes.json);
+      expect(parsedCreate.success).toBe(true);
+      if (!parsedCreate.success) return;
+
+      createdTripId = parsedCreate.data.trip.id;
+      const stopId = parsedCreate.data.stops[0]?.id ?? '';
+
+      const routesRes = await rawRequest('GET', `/api/v1/courier/trips/${createdTripId}/routes`, {
+        headers: { Authorization: `Bearer ${courierToken}` },
+      });
+      expect(routesRes.status).toBe(200);
+      expect(TripRoutesResponseSchema.safeParse(routesRes.json).success).toBe(true);
+
+      const selectRes = await rawRequest(
+        'POST',
+        `/api/v1/courier/trips/${createdTripId}/select-route`,
+        {
+          headers: {
+            Authorization: `Bearer ${courierToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ option: 'A' }),
+        },
+      );
+      expect(selectRes.status).toBe(200);
+      expect(TripSelectRouteResponseSchema.safeParse(selectRes.json).success).toBe(true);
+
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+      const form = new FormData();
+      form.append('status', 'DELIVERED');
+      form.append('photo', new File([pngBytes], 'proof.png', { type: 'image/png' }));
+
+      const patchResRaw = await app.fetch(
+        new Request(`http://localhost/api/v1/courier/stops/${stopId}`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${courierToken}` },
+          body: form,
+        }),
+      );
+      expect(patchResRaw.status).toBe(200);
+      const patchJson = (await patchResRaw.json()) as unknown;
+      expect(StopPatchResponseSchema.safeParse(patchJson).success).toBe(true);
+
+      const completeRes = await rawRequest(
+        'POST',
+        `/api/v1/courier/trips/${createdTripId}/complete`,
+        {
+          headers: { Authorization: `Bearer ${courierToken}` },
+        },
+      );
+      expect(completeRes.status).toBe(200);
+      expect(TripCompleteResponseSchema.safeParse(completeRes.json).success).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      if (createdTripId) {
+        const stops = await db.tripStop.findMany({
+          where: { tripId: createdTripId, proofPhotoPath: { not: null } },
+          select: { proofPhotoPath: true },
+        });
+        for (const s of stops) {
+          if (s.proofPhotoPath) {
+            await unlink(join(PROOF_DIR, s.proofPhotoPath)).catch(() => undefined);
+          }
+        }
+        await db.routeOption.deleteMany({ where: { tripId: createdTripId } });
+        await db.tripStop.deleteMany({ where: { tripId: createdTripId } });
+        await db.trip.deleteMany({ where: { id: createdTripId } });
+      }
+      await db.courierAssignment.deleteMany({ where: { courierId: courier.id } });
+      await db.orderDay.deleteMany({ where: { orderId: order.id } });
+      await db.order.deleteMany({ where: { id: order.id } });
+      await db.refreshToken.deleteMany({ where: { userId: courier.id } });
+      await db.user.deleteMany({ where: { id: courier.id } });
     }
   });
 });

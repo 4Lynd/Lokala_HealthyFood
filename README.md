@@ -41,3 +41,11 @@ Authorized redirect URIs: http://localhost:3000/api/auth/google/callback (dan ht
 pnpm typecheck
 pnpm lint
 pnpm test
+
+# Mobile
+Buka Android Studio → Device Manager → jalankan salah satu emulator Android.
+Di terminal VS Code:
+bash
+cd /Volumes/Workspace/HF/lokala/apps/mobile
+EXPO_PUBLIC_API_URL=http://10.0.2.2:3001 pnpm start
+Tekan a di terminal untuk membuka di emulator (atau npx expo run:android jika ingin langsung build development client lokal di Mac).

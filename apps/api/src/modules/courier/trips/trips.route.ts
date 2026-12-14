@@ -1,4 +1,5 @@
-// Trip kurir (P9 Tahap 2). Source of truth: docs/PRD.md K-01..K-05 dan bagian 8.
+// Trip kurir (P9 Tahap 2 + K0 OpenAPI). Source of truth: docs/PRD.md K-01..K-05 dan bagian 8.
+// - GET  /courier/deliveries            : daftar pengantaran hari ini dikelompokkan per sesi (milik kurir).
 // - POST /courier/trips                 : Mulai Trip per (kurir, tanggal, sesi) di jendela antar sesi.
 // - GET  /courier/trips/:id/routes      : opsi rute A-D yang tersimpan (tanpa memanggil provider lagi).
 // - POST /courier/trips/:id/select-route: pilih satu opsi, trip IN_PROGRESS.
@@ -7,17 +8,30 @@
 // - GET  /courier/stops/:id/proof       : foto bukti (hanya kurir pemilik trip).
 // Kepemilikan selalu masuk `where` query (courierId = kurir login); milik kurir lain => 404.
 // Perubahan status stop/trip/OrderDay + status log terjadi dalam satu transaksi.
-import { Hono } from 'hono';
-import { z } from 'zod';
+import { createRoute } from '@hono/zod-openapi';
 import { Prisma } from '@lokala/db';
 import {
+  CourierDeliveriesQuerySchema,
+  CourierDeliveriesResponseSchema,
+  StopIdParamSchema,
   StopPatchFieldsSchema,
+  StopPatchResponseSchema,
+  TripCompleteResponseSchema,
   TripCreateBodySchema,
+  TripCreateResponseSchema,
+  TripIdParamSchema,
+  TripRoutesResponseSchema,
   TripSelectRouteBodySchema,
+  TripSelectRouteResponseSchema,
   jakartaDateTimeToUtc,
+  jakartaTodayDateString,
   orderDayDateString,
+  type CourierDeliveryItem,
+  type CourierDeliverySession,
+  type MealSlot,
 } from '@lokala/shared';
 import type { RoutingPoint } from '@lokala/routing';
+import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../../lib/openapi';
 import { requireAuth, requireRole, type AuthVariables } from '../../../middleware/auth';
 import { db } from '../../../lib/db';
 import { loadDeliveryConfig } from '../../../lib/delivery';
@@ -27,12 +41,9 @@ import { getRoutesProvider } from './provider';
 import { saveProofPhoto, readProofPhoto, validateProofFile, PROOF_DIR } from './proof-storage';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 
-const app = new Hono<{ Variables: AuthVariables }>();
-
-app.onError((_err, c) => {
-  return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
-});
+const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
 class ConflictError extends Error {}
 
@@ -55,14 +66,6 @@ const RouteStopOrderSchema = z.object({
   estimated: z.boolean(),
 });
 
-async function parseJson(c: { req: { json: () => Promise<unknown> } }): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch {
-    return {};
-  }
-}
-
 async function removeProofFile(name: string | null): Promise<void> {
   if (!name) return;
   try {
@@ -77,13 +80,197 @@ async function loadSectorCount(): Promise<4 | 8> {
   return setting?.value === 4 ? 4 : 8;
 }
 
+function presentRoute(r: {
+  optionName: string;
+  totalDistance: number;
+  totalDuration: number;
+  stopOrder: Prisma.JsonValue;
+  polyline: string | null;
+}) {
+  const parsed = RouteStopOrderSchema.safeParse(r.stopOrder);
+  return {
+    option: r.optionName,
+    totalDistanceMeters: r.totalDistance,
+    totalDurationSeconds: r.totalDuration,
+    stopIds: parsed.success ? parsed.data.stopIds : [],
+    estimated: parsed.success ? parsed.data.estimated : false,
+    polyline: r.polyline,
+  };
+}
+
+// ---- GET /courier/deliveries ----
+const getCourierDeliveriesRoute = createRoute({
+  method: 'get',
+  path: '/courier/deliveries',
+  tags: ['Courier Trips'],
+  summary: 'Daftar pengantaran hari ini milik kurir, dikelompokkan per sesi',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    query: CourierDeliveriesQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Daftar pengantaran kurir per sesi (LUNCH dan DINNER)',
+      content: { 'application/json': { schema: CourierDeliveriesResponseSchema } },
+    },
+    400: jsonErrorResponse('Parameter tanggal tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+  },
+});
+
+app.openapi(getCourierDeliveriesRoute, async (c) => {
+  const { date: queryDate } = c.req.valid('query');
+  const date = queryDate ?? jakartaTodayDateString();
+  const { id: courierId } = c.get('user');
+
+  const { windows } = await loadScheduleSettings();
+  const tripDate = new Date(`${date}T00:00:00Z`);
+  const trips = await db.trip.findMany({
+    where: { courierId, date: tripDate },
+    select: { id: true, mealSlot: true, status: true, selectedRoute: true },
+  });
+  const tripBySlot = new Map(trips.map((t) => [t.mealSlot, t]));
+
+  const assignments = await db.courierAssignment.findMany({
+    where: {
+      courierId,
+      order: { status: 'PAID' },
+      orderDay: { status: { notIn: ['CANCELLED', 'CANCEL_PENDING'] } },
+    },
+    include: {
+      orderDay: {
+        include: {
+          tripStop: true,
+          order: {
+            include: {
+              user: {
+                select: {
+                  name: true,
+                  phone: true,
+                  addresses: { where: { isDefault: true } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { assignedAt: 'asc' },
+  });
+
+  const now = new Date();
+  const slots: MealSlot[] = ['LUNCH', 'DINNER'];
+  const sessions: CourierDeliverySession[] = slots.map((slot) => {
+    const window = windows[slot];
+    const windowStart = jakartaDateTimeToUtc(date, window.courierStart);
+    const windowEnd = jakartaDateTimeToUtc(date, window.courierEnd);
+    const inWindow = now.getTime() >= windowStart.getTime() && now.getTime() < windowEnd.getTime();
+    const trip = tripBySlot.get(slot) ?? null;
+    const isActiveTrip =
+      trip !== null && (trip.status === 'SCHEDULED' || trip.status === 'IN_PROGRESS');
+
+    const items: CourierDeliveryItem[] = [];
+    for (const a of assignments) {
+      const od = a.orderDay;
+      if (od.mealSlot !== slot) continue;
+      if (orderDayDateString(od.order.weekStart, od.dayOfWeek) !== date) continue;
+
+      const address = od.order.user.addresses[0] ?? null;
+      const stop = od.tripStop;
+      items.push({
+        orderDayId: od.id,
+        orderId: od.orderId,
+        status: od.status,
+        quantity: od.quantity,
+        customerName: od.order.user.name ?? null,
+        customerPhone: isActiveTrip ? (od.order.user.phone ?? null) : null,
+        address: address
+          ? {
+              label: address.label,
+              street: address.street,
+              city: address.city,
+              postalCode: address.postalCode,
+              note: address.note ?? null,
+              latitude: address.latitude,
+              longitude: address.longitude,
+            }
+          : null,
+        orderNote: od.note ?? null,
+        stopId: stop ? stop.id : null,
+        stopStatus: stop ? stop.status : null,
+        stopOrder: stop ? stop.stopOrder : null,
+        failedReason: stop?.failedReason ?? null,
+        hasProofPhoto: Boolean(stop?.proofPhotoPath),
+      });
+    }
+
+    items.sort((a, b) => {
+      if (a.stopOrder !== null && b.stopOrder !== null) {
+        return a.stopOrder - b.stopOrder;
+      }
+      if (a.stopOrder !== null) return -1;
+      if (b.stopOrder !== null) return 1;
+      return 0;
+    });
+
+    const readyCount = items.filter((item) => item.status === 'READY').length;
+    const totalBoxes = items.reduce((sum, item) => sum + item.quantity, 0);
+
+    return {
+      slot,
+      window: {
+        courierStart: window.courierStart,
+        courierEnd: window.courierEnd,
+      },
+      canStartTrip: trip === null && inWindow && readyCount > 0,
+      trip: trip
+        ? {
+            id: trip.id,
+            status: trip.status,
+            selectedRoute: trip.selectedRoute,
+          }
+        : null,
+      totalStops: items.length,
+      totalBoxes,
+      readyCount,
+      items,
+    };
+  });
+
+  return c.json({ date, sessions }, 200);
+});
+
 // ---- POST /courier/trips (Mulai Trip) ----
-app.post('/courier/trips', requireAuth, requireRole('COURIER'), async (c) => {
-  const validation = TripCreateBodySchema.safeParse(await parseJson(c));
-  if (!validation.success) {
-    return c.json(invalid(validation.error.issues[0]?.message ?? 'Input tidak valid'), 400);
-  }
-  const { date, slot } = validation.data;
+const createTripRoute = createRoute({
+  method: 'post',
+  path: '/courier/trips',
+  tags: ['Courier Trips'],
+  summary: 'Mulai Trip per (kurir, tanggal, sesi) di jendela antar sesi',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: TripCreateBodySchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Trip berhasil dibuat beserta 4 opsi rute A-D',
+      content: { 'application/json': { schema: TripCreateResponseSchema } },
+    },
+    400: jsonErrorResponse('Input tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    409: jsonErrorResponse('Di luar jendela sesi, trip sudah ada, atau tidak ada pesanan READY'),
+    500: jsonErrorResponse('Konfigurasi depot belum diatur'),
+  },
+});
+
+app.openapi(createTripRoute, async (c) => {
+  const { date, slot } = c.req.valid('json');
   const { id: courierId } = c.get('user');
 
   // Jendela antar sesi [courierStart, courierEnd) WIB dari setting meal_slot_windows.
@@ -226,29 +413,33 @@ app.post('/courier/trips', requireAuth, requireRole('COURIER'), async (c) => {
   }
 });
 
-function presentRoute(r: {
-  optionName: string;
-  totalDistance: number;
-  totalDuration: number;
-  stopOrder: Prisma.JsonValue;
-  polyline: string | null;
-}) {
-  const parsed = RouteStopOrderSchema.safeParse(r.stopOrder);
-  return {
-    option: r.optionName,
-    totalDistanceMeters: r.totalDistance,
-    totalDurationSeconds: r.totalDuration,
-    stopIds: parsed.success ? parsed.data.stopIds : [],
-    estimated: parsed.success ? parsed.data.estimated : false,
-    polyline: r.polyline,
-  };
-}
-
 // ---- GET /courier/trips/:id/routes ----
-app.get('/courier/trips/:id/routes', requireAuth, requireRole('COURIER'), async (c) => {
+const getTripRoutesRoute = createRoute({
+  method: 'get',
+  path: '/courier/trips/{id}/routes',
+  tags: ['Courier Trips'],
+  summary: 'Ambil opsi rute A-D yang tersimpan untuk trip kurir',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    params: TripIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Daftar opsi rute A-D milik trip',
+      content: { 'application/json': { schema: TripRoutesResponseSchema } },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Trip tidak ditemukan'),
+  },
+});
+
+app.openapi(getTripRoutesRoute, async (c) => {
   const { id: courierId } = c.get('user');
+  const { id: tripId } = c.req.valid('param');
   const trip = await db.trip.findFirst({
-    where: { id: c.req.param('id'), courierId },
+    where: { id: tripId, courierId },
     include: { routeOptions: { orderBy: { optionName: 'asc' } } },
   });
   if (!trip) {
@@ -264,14 +455,38 @@ app.get('/courier/trips/:id/routes', requireAuth, requireRole('COURIER'), async 
 });
 
 // ---- POST /courier/trips/:id/select-route ----
-app.post('/courier/trips/:id/select-route', requireAuth, requireRole('COURIER'), async (c) => {
-  const validation = TripSelectRouteBodySchema.safeParse(await parseJson(c));
-  if (!validation.success) {
-    return c.json(invalid(validation.error.issues[0]?.message ?? 'Input tidak valid'), 400);
-  }
-  const { option } = validation.data;
+const selectTripRouteRoute = createRoute({
+  method: 'post',
+  path: '/courier/trips/{id}/select-route',
+  tags: ['Courier Trips'],
+  summary: 'Pilih opsi rute A-D dan mulai perjalanan (IN_PROGRESS)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    params: TripIdParamSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: TripSelectRouteBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Rute terpilih, trip dimulai',
+      content: { 'application/json': { schema: TripSelectRouteResponseSchema } },
+    },
+    400: jsonErrorResponse('Input tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Trip atau opsi rute tidak ditemukan'),
+    409: jsonErrorResponse('Trip sudah dimulai atau status pengantaran berubah'),
+    500: jsonErrorResponse('Data urutan rute tidak valid'),
+  },
+});
+
+app.openapi(selectTripRouteRoute, async (c) => {
+  const { option } = c.req.valid('json');
   const { id: courierId } = c.get('user');
-  const tripId = c.req.param('id');
+  const { id: tripId } = c.req.valid('param');
 
   const trip = await db.trip.findFirst({
     where: { id: tripId, courierId },
@@ -341,13 +556,36 @@ app.post('/courier/trips/:id/select-route', requireAuth, requireRole('COURIER'),
     throw err;
   }
 
-  return c.json({ trip: { id: tripId, status: 'IN_PROGRESS', selectedRoute: option } }, 200);
+  return c.json({ trip: { id: tripId, status: 'IN_PROGRESS' as const, selectedRoute: option } }, 200);
 });
 
 // ---- PATCH /courier/stops/:id (multipart: status, reason?, photo?) ----
-app.patch('/courier/stops/:id', requireAuth, requireRole('COURIER'), async (c) => {
+const patchStopRoute = createRoute({
+  method: 'patch',
+  path: '/courier/stops/{id}',
+  tags: ['Courier Trips'],
+  summary: 'Ubah status stop menjadi DELIVERED (wajib foto) atau FAILED (wajib alasan)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    params: StopIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Status stop berhasil diperbarui',
+      content: { 'application/json': { schema: StopPatchResponseSchema } },
+    },
+    400: jsonErrorResponse('Input atau file foto bukti tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Stop tidak ditemukan'),
+    409: jsonErrorResponse('Trip tidak berjalan atau stop sudah final'),
+  },
+});
+
+app.openapi(patchStopRoute, async (c) => {
   const { id: courierId } = c.get('user');
-  const stopId = c.req.param('id');
+  const { id: stopId } = c.req.valid('param');
 
   // Kepemilikan di dalam query: stop dari trip kurir lain => 404.
   const stop = await db.tripStop.findFirst({
@@ -441,13 +679,43 @@ app.patch('/courier/stops/:id', requireAuth, requireRole('COURIER'), async (c) =
     throw err;
   }
 
-  return c.json({ id: stopId, orderDayId: stop.orderDayId, status, deliveredAt }, 200);
+  return c.json(
+    {
+      id: stopId,
+      orderDayId: stop.orderDayId,
+      status,
+      deliveredAt: deliveredAt ? deliveredAt.toISOString() : null,
+    },
+    200,
+  );
 });
 
 // ---- POST /courier/trips/:id/complete ----
-app.post('/courier/trips/:id/complete', requireAuth, requireRole('COURIER'), async (c) => {
+const completeTripRoute = createRoute({
+  method: 'post',
+  path: '/courier/trips/{id}/complete',
+  tags: ['Courier Trips'],
+  summary: 'Selesaikan trip setelah seluruh stop berstatus final',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    params: TripIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Trip selesai',
+      content: { 'application/json': { schema: TripCompleteResponseSchema } },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Trip tidak ditemukan'),
+    409: jsonErrorResponse('Masih ada stop PENDING atau trip tidak sedang berjalan'),
+  },
+});
+
+app.openapi(completeTripRoute, async (c) => {
   const { id: courierId } = c.get('user');
-  const tripId = c.req.param('id');
+  const { id: tripId } = c.req.valid('param');
 
   const trip = await db.trip.findFirst({ where: { id: tripId, courierId }, select: { id: true } });
   if (!trip) {
@@ -478,14 +746,40 @@ app.post('/courier/trips/:id/complete', requireAuth, requireRole('COURIER'), asy
     throw err;
   }
 
-  return c.json({ trip: { id: tripId, status: 'COMPLETED' } }, 200);
+  return c.json({ trip: { id: tripId, status: 'COMPLETED' as const } }, 200);
 });
 
 // ---- GET /courier/stops/:id/proof ----
-app.get('/courier/stops/:id/proof', requireAuth, requireRole('COURIER'), async (c) => {
+const getStopProofRoute = createRoute({
+  method: 'get',
+  path: '/courier/stops/{id}/proof',
+  tags: ['Courier Trips'],
+  summary: 'Unduh foto bukti pengantaran stop (hanya kurir pemilik trip)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('COURIER')] as const,
+  request: {
+    params: StopIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'File gambar bukti pengantaran',
+      content: {
+        'image/jpeg': { schema: z.string().openapi({ format: 'binary' }) },
+        'image/png': { schema: z.string().openapi({ format: 'binary' }) },
+        'image/webp': { schema: z.string().openapi({ format: 'binary' }) },
+      },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Foto bukti tidak ditemukan'),
+  },
+});
+
+app.openapi(getStopProofRoute, async (c) => {
   const { id: courierId } = c.get('user');
+  const { id: stopId } = c.req.valid('param');
   const stop = await db.tripStop.findFirst({
-    where: { id: c.req.param('id'), trip: { courierId } },
+    where: { id: stopId, trip: { courierId } },
     select: { proofPhotoPath: true },
   });
   if (!stop || !stop.proofPhotoPath) {
@@ -495,9 +789,9 @@ app.get('/courier/stops/:id/proof', requireAuth, requireRole('COURIER'), async (
   if (!file) {
     return c.json(notFound('Foto bukti tidak ditemukan'), 404);
   }
-  return new Response(new Uint8Array(file.bytes), {
-    status: 200,
-    headers: { 'Content-Type': file.type, 'Cache-Control': 'private, no-store' },
+  return c.body(new Uint8Array(file.bytes), 200, {
+    'Content-Type': file.type,
+    'Cache-Control': 'private, no-store',
   });
 });
 

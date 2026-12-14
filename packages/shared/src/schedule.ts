@@ -124,3 +124,13 @@ export function sessionDeadlineUtc(args: {
 export function isPastDeadline(now: Date, deadline: Date): boolean {
   return now.getTime() >= deadline.getTime();
 }
+
+/** Mengembalikan tanggal hari ini di zona Asia/Jakarta dalam format YYYY-MM-DD. */
+export function jakartaTodayDateString(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: OPERATIONAL_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
