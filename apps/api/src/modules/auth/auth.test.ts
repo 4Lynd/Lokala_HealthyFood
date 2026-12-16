@@ -134,6 +134,34 @@ describe('Auth (M2)', () => {
       expect(res.status).toBe(400);
       expect((res.body as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
     });
+
+    it('membatasi percobaan berulang per kunci IP dengan 429 RATE_LIMITED', async () => {
+      const rlKey = `register-rl-${Date.now()}`;
+      for (let i = 0; i < 5; i++) {
+        const res = await postAuth(
+          '/api/v1/register',
+          { email: TEST_USER_EMAIL, password: 'Secret1234!' },
+          { 'x-rate-limit-key': rlKey },
+        );
+        expect(res.status).toBe(409);
+      }
+
+      const blocked = await postAuth(
+        '/api/v1/register',
+        { email: TEST_USER_EMAIL, password: 'Secret1234!' },
+        { 'x-rate-limit-key': rlKey },
+      );
+      expect(blocked.status).toBe(429);
+      expect((blocked.body as { error: { code: string } }).error.code).toBe('RATE_LIMITED');
+      expect(blocked.headers.get('retry-after')).toBeTruthy();
+
+      const otherKey = await postAuth(
+        '/api/v1/register',
+        { email: TEST_USER_EMAIL, password: 'Secret1234!' },
+        { 'x-rate-limit-key': `${rlKey}-other` },
+      );
+      expect(otherKey.status).toBe(409);
+    });
   });
 
   describe('POST /login', () => {

@@ -1,8 +1,13 @@
 import argon2 from 'argon2';
 import { SignJWT, jwtVerify } from 'jose';
+import { resolveSecret } from './secrets';
 
-const ACCESS_SECRET = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET ?? '');
-const REFRESH_SECRET = new TextEncoder().encode(process.env.JWT_REFRESH_SECRET ?? '');
+const ACCESS_SECRET = new TextEncoder().encode(
+  resolveSecret('JWT_ACCESS_SECRET', 'dev-jwt-access-secret-not-for-production'),
+);
+const REFRESH_SECRET = new TextEncoder().encode(
+  resolveSecret('JWT_REFRESH_SECRET', 'dev-jwt-refresh-secret-not-for-production'),
+);
 
 // Access token: 15 menit (PRD §9).
 export const ACCESS_TTL_SECONDS = 15 * 60;

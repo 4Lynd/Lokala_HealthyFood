@@ -17,6 +17,16 @@ import singleMenusRoute from './modules/single-menus/single-menus.route';
 
 const app = createOpenAPIApp();
 
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (process.env.NODE_ENV === 'production') {
+    c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+});
+
 app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {
   type: 'http',
   scheme: 'bearer',
@@ -62,14 +72,18 @@ app.route('/api/v1', courierTripsRoute);
 app.route('/api/v1', adminRoute);
 app.route('/api/v1', singleMenusRoute);
 
-// Catatan keamanan: endpoint ini publik di dev/test; batasi atau matikan di produksi.
-app.doc('/openapi.json', {
+export const OPENAPI_DOC_CONFIG = {
   openapi: '3.0.0',
   info: {
     title: 'Lokala API',
     version: '1.0.0',
   },
-});
+};
+
+// Daftarkan /openapi.json hanya di lingkungan non-produksi.
+if (process.env.NODE_ENV !== 'production') {
+  app.doc('/openapi.json', OPENAPI_DOC_CONFIG);
+}
 
 export default app;
 export { app };

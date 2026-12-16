@@ -13,7 +13,7 @@ dist/
 .turbo/
 coverage/
 *.log
-.DS_Storestorage/invoices/
 .DS_Store
 storage/
+apps/mobile/android/
 *.tsbuildinfo

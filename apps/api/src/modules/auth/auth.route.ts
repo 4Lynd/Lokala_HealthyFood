@@ -14,7 +14,7 @@ import { hashPassword, verifyPassword, signAccessToken, signRefreshToken, verify
 import { db } from '../../lib/db';
 import { getGoogleOAuthVerifier } from '../../lib/google-oauth';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
-import { rateLimit, loginKeyGenerator } from '../../lib/rate-limit';
+import { rateLimit, defaultKeyGenerator, loginKeyGenerator } from '../../lib/rate-limit';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 
 export const MAX_ACTIVE_SESSIONS_PER_USER = 10;
@@ -106,6 +106,7 @@ const registerRoute = createRoute({
   path: '/register',
   tags: ['Auth'],
   summary: 'Registrasi akun user baru',
+  middleware: [rateLimit({ windowMs: 60_000, max: 5, keyGenerator: defaultKeyGenerator })] as const,
   request: {
     body: {
       required: true,
@@ -127,6 +128,7 @@ const registerRoute = createRoute({
     },
     400: jsonErrorResponse('Input tidak valid'),
     409: jsonErrorResponse('Email sudah terdaftar'),
+    429: jsonErrorResponse('Terlalu banyak percobaan registrasi'),
   },
 });
 

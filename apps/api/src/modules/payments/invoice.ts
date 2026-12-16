@@ -4,10 +4,14 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { resolveSecret } from '../../lib/secrets';
 
 
 const INVOICE_DIR = join(process.cwd(), 'storage', 'invoices');
-const SIGNED_URL_SECRET = process.env.INVOICE_SIGNED_URL_SECRET ?? 'invoice-signed-url-secret-change-me';
+const SIGNED_URL_SECRET = resolveSecret(
+  'INVOICE_SIGNED_URL_SECRET',
+  'dev-invoice-signed-url-secret-not-for-production',
+);
 const SIGNED_URL_TTL_MS = 15 * 60 * 1000; // 15 menit
 
 if (!existsSync(INVOICE_DIR)) {
