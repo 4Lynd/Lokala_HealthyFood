@@ -1,7 +1,33 @@
 import { createHmac } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../../apps/api/src/lib/db';
+import { expireOverduePayments } from '../../apps/api/src/lib/payment-service';
 import { mockPaymentHook } from '../../apps/api/src/lib/payment-providers/mock-payment-provider';
+
+function requireString(val: unknown, label = 'value'): string {
+  if (typeof val !== 'string' || val.length === 0) {
+    throw new Error(`Expected non-empty string for ${label}`);
+  }
+  return val;
+}
+
+function isRecord(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null;
+}
+
+function getStringField(obj: unknown, key: string): string {
+  if (!isRecord(obj)) {
+    throw new Error(`Expected object with field ${key}`);
+  }
+  return requireString(obj[key], key);
+}
+
+function getErrorCode(body: unknown): string {
+  if (!isRecord(body) || !isRecord(body.error)) {
+    throw new Error('Expected error response body');
+  }
+  return requireString(body.error.code, 'error.code');
+}
 
 let app: { fetch: (request: Request) => Response | Promise<Response> };
 
@@ -171,14 +197,6 @@ describe('Security QA: IDOR, Webhook Forgery/Replay, and Payment/Refund Race Con
 
   afterAll(async () => {
     mockPaymentHook.clear();
-    // Terminate any hung session-level advisory lock connection owned by current_user from Test 7
-    try {
-      await db.$executeRawUnsafe(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user AND wait_event_type = 'Lock'`,
-      );
-    } catch {
-      // Ignore if none
-    }
     if (state.orderIds.length > 0) {
       await db.refundItem.deleteMany({
         where: { refund: { orderDay: { orderId: { in: state.orderIds } } } },
@@ -299,28 +317,39 @@ describe('Security QA: IDOR, Webhook Forgery/Replay, and Payment/Refund Race Con
     expect(checkOrder?.status).toBe('PENDING_PAYMENT');
   });
 
-  it('3. Race condition createPayment: dua POST /orders/:id/pay bersamaan memicu 500 P2002 (bukan 409)', async () => {
-    const order = await createOrderForUser(state.userAToken!, state.singleMenuId!);
+  it('3. Race condition createPayment: pemanggilan POST /orders/:id/pay bersamaan menghasilkan satu 201 dan sisanya 409 PAYMENT_ALREADY_EXISTS', async () => {
+    const userToken = requireString(state.userAToken, 'userAToken');
+    const menuId = requireString(state.singleMenuId, 'singleMenuId');
+    const order = await createOrderForUser(userToken, menuId);
 
-    const [r1, r2] = await Promise.all([
-      request('POST', `/api/v1/orders/${order.id}/pay`, { method: 'QRIS' }, authHeader(state.userAToken)),
-      request('POST', `/api/v1/orders/${order.id}/pay`, { method: 'QRIS' }, authHeader(state.userAToken)),
+    const responses = await Promise.all([
+      request('POST', `/api/v1/orders/${order.id}/pay`, { method: 'QRIS' }, authHeader(userToken)),
+      request('POST', `/api/v1/orders/${order.id}/pay`, { method: 'QRIS' }, authHeader(userToken)),
+      request('POST', `/api/v1/orders/${order.id}/pay`, { method: 'QRIS' }, authHeader(userToken)),
     ]);
 
-    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
-    // Membuktikan bug: salah satu berhasil (201), yang lain gagal dengan 500 INTERNAL_ERROR karena P2002 tidak ditangani
-    expect(statuses).toEqual([201, 500]);
+    const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409, 409]);
+
+    for (const r of responses.filter((item) => item.status === 409)) {
+      expect(getErrorCode(r.body)).toBe('PAYMENT_ALREADY_EXISTS');
+    }
+
+    const paymentCount = await db.payment.count({ where: { orderId: order.id } });
+    expect(paymentCount).toBe(1);
   });
 
-  it('4. Invoice download: token dengan panjang berbeda memicu 500 RangeError pada timingSafeEqual', async () => {
-    const order = await createOrderForUser(state.userAToken!, state.singleMenuId!);
+  it('4. Invoice download: token dengan panjang salah mengembalikan 401 UNAUTHORIZED (bukan 500)', async () => {
+    const userToken = requireString(state.userAToken, 'userAToken');
+    const menuId = requireString(state.singleMenuId, 'singleMenuId');
+    const order = await createOrderForUser(userToken, menuId);
     const payRes = await request(
       'POST',
       `/api/v1/orders/${order.id}/pay`,
       { method: 'QRIS' },
-      authHeader(state.userAToken),
+      authHeader(userToken),
     );
-    const { providerRef } = payRes.body as { providerRef: string };
+    const providerRef = getStringField(payRes.body, 'providerRef');
     mockPaymentHook.setPaid(providerRef);
 
     const whPayload = JSON.stringify({
@@ -340,73 +369,143 @@ describe('Security QA: IDOR, Webhook Forgery/Replay, and Payment/Refund Race Con
       'GET',
       `/api/v1/orders/${order.id}/invoice`,
       undefined,
-      authHeader(state.userAToken),
+      authHeader(userToken),
     );
     expect(invRes.status).toBe(200);
-    const invoiceId = (invRes.body as { id: string }).id;
+    const invoiceId = getStringField(invRes.body, 'id');
 
-    // Kirim token pendek -> timingSafeEqual melempar RangeError -> 500 alih-alih 401
-    const dlRes = await request(
+    const shortRes = await request(
       'GET',
       `/api/v1/invoices/${invoiceId}/download?token=short&exp=9999999999999`,
     );
-    expect(dlRes.status).toBe(500);
+    expect(shortRes.status).toBe(401);
+
+    const longRes = await request(
+      'GET',
+      `/api/v1/invoices/${invoiceId}/download?token=${'a'.repeat(128)}&exp=9999999999999`,
+    );
+    expect(longRes.status).toBe(401);
   });
 
-  it('5. Late webhook setelah order dibatalkan (CANCELLED/EXPIRED) tetap menandai order PAID sementara OrderDay CANCELLED', async () => {
-    const order = await createOrderForUser(state.userAToken!, state.singleMenuId!);
-    const payRes = await request(
-      'POST',
-      `/api/v1/orders/${order.id}/pay`,
-      { method: 'QRIS' },
-      authHeader(state.userAToken),
-    );
-    expect(payRes.status).toBe(201);
-    const { providerRef } = payRes.body as { providerRef: string };
+  it('5. Late webhook setelah order CANCELLED atau EXPIRED tidak mengubah status ke PAID, mencatat anomali tanpa data sensitif, dan membalas 200', async () => {
+    const userToken = requireString(state.userAToken, 'userAToken');
+    const menuId = requireString(state.singleMenuId, 'singleMenuId');
 
-    // User membatalkan order sebelum bayar -> Order=CANCELLED, OrderDay=CANCELLED, Payment=EXPIRED
+    // Skenario A: Order dibatalkan user (CANCELLED)
+    const cancelledOrder = await createOrderForUser(userToken, menuId);
+    const payResA = await request(
+      'POST',
+      `/api/v1/orders/${cancelledOrder.id}/pay`,
+      { method: 'QRIS' },
+      authHeader(userToken),
+    );
+    expect(payResA.status).toBe(201);
+    const providerRefA = getStringField(payResA.body, 'providerRef');
+
     const cancelRes = await request(
       'POST',
-      `/api/v1/orders/${order.id}/cancel`,
+      `/api/v1/orders/${cancelledOrder.id}/cancel`,
       {},
-      authHeader(state.userAToken),
+      authHeader(userToken),
     );
     expect(cancelRes.status).toBe(200);
 
-    // Simulasi webhook telat datang dengan status PAID dari gateway
-    mockPaymentHook.setPaid(providerRef);
-    const payload = JSON.stringify({
-      event_id: `${PREFIX}evt-late-${order.id}`,
-      event_type: 'payment.paid',
-      order_id: order.id,
-      amount: order.totalAmount,
-      status: 'PAID',
-      provider_ref: providerRef,
-    });
-    const whRes = await request('POST', '/api/v1/webhooks/payment', payload, {
-      'x-signature': webhookSignature(payload),
-    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      mockPaymentHook.setPaid(providerRefA);
+      const payloadA = JSON.stringify({
+        event_id: `${PREFIX}evt-late-cancel-${cancelledOrder.id}`,
+        event_type: 'payment.paid',
+        order_id: cancelledOrder.id,
+        amount: cancelledOrder.totalAmount,
+        status: 'PAID',
+        provider_ref: providerRefA,
+      });
+      const sigA = webhookSignature(payloadA);
+      const whResA = await request('POST', '/api/v1/webhooks/payment', payloadA, {
+        'x-signature': sigA,
+      });
 
-    // Membuktikan bug: markPaidAndIssueInvoice tidak memeriksa payment.status === 'PENDING'
-    expect(whRes.status).toBe(200);
-    const updatedOrder = await db.order.findUnique({
-      where: { id: order.id },
-      include: { orderDays: true, payment: true },
-    });
-    expect(updatedOrder?.status).toBe('PAID');
-    expect(updatedOrder?.payment?.status).toBe('PAID');
-    expect(updatedOrder?.orderDays[0]?.status).toBe('CANCELLED');
+      expect(whResA.status).toBe(200);
+      expect(isRecord(whResA.body) && whResA.body.received === true).toBe(true);
+      expect(isRecord(whResA.body) && whResA.body.anomaly === true).toBe(true);
+
+      const afterCancel = await db.order.findUnique({
+        where: { id: cancelledOrder.id },
+        include: { orderDays: true, payment: true, invoice: true },
+      });
+      expect(afterCancel?.status).toBe('CANCELLED');
+      expect(afterCancel?.payment?.status).toBe('EXPIRED');
+      expect(afterCancel?.orderDays[0]?.status).toBe('CANCELLED');
+      expect(afterCancel?.invoice).toBeNull();
+
+      // Skenario B: Order kedaluwarsa (EXPIRED)
+      const expiredOrder = await createOrderForUser(userToken, menuId);
+      const payResB = await request(
+        'POST',
+        `/api/v1/orders/${expiredOrder.id}/pay`,
+        { method: 'QRIS' },
+        authHeader(userToken),
+      );
+      expect(payResB.status).toBe(201);
+      const paymentIdB = getStringField(payResB.body, 'paymentId');
+      const providerRefB = getStringField(payResB.body, 'providerRef');
+
+      await db.payment.update({
+        where: { id: paymentIdB },
+        data: { expiredAt: new Date(Date.now() - 60_000) },
+      });
+      await expireOverduePayments();
+
+      mockPaymentHook.setPaid(providerRefB);
+      const payloadB = JSON.stringify({
+        event_id: `${PREFIX}evt-late-exp-${expiredOrder.id}`,
+        event_type: 'payment.paid',
+        order_id: expiredOrder.id,
+        amount: expiredOrder.totalAmount,
+        status: 'PAID',
+        provider_ref: providerRefB,
+      });
+      const sigB = webhookSignature(payloadB);
+      const whResB = await request('POST', '/api/v1/webhooks/payment', payloadB, {
+        'x-signature': sigB,
+      });
+
+      expect(whResB.status).toBe(200);
+      const afterExpire = await db.order.findUnique({
+        where: { id: expiredOrder.id },
+        include: { orderDays: true, payment: true, invoice: true },
+      });
+      expect(afterExpire?.status).toBe('EXPIRED');
+      expect(afterExpire?.payment?.status).toBe('EXPIRED');
+      expect(afterExpire?.orderDays[0]?.status).toBe('CANCELLED');
+      expect(afterExpire?.invoice).toBeNull();
+
+      expect(warnSpy).toHaveBeenCalled();
+      const loggedText = warnSpy.mock.calls.map((args) => args.join(' ')).join('\n');
+      expect(loggedText).toContain('PAYMENT_LATE_WEBHOOK_ANOMALY');
+      expect(loggedText).not.toContain(USER_A_EMAIL);
+      expect(loggedText).not.toContain(sigA);
+      expect(loggedText).not.toContain(sigB);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
-  it('6. Race condition refund: APPROVE dan REJECT bersamaan (TOCTOU) keduanya mengembalikan 200 dan status saling menimpa', async () => {
-    const order = await createOrderForUser(state.userAToken!, state.singleMenuId!);
+  it('6. Race condition refund: aksi admin konkuren pada refundId yang sama menghasilkan satu 200 dan sisanya 409 CONFLICT', async () => {
+    const userToken = requireString(state.userAToken, 'userAToken');
+    const adminToken = requireString(state.adminToken, 'adminToken');
+    const menuId = requireString(state.singleMenuId, 'singleMenuId');
+
+    // 6a: APPROVE vs REJECT bersamaan pada status REQUESTED
+    const order = await createOrderForUser(userToken, menuId);
     const payRes = await request(
       'POST',
       `/api/v1/orders/${order.id}/pay`,
       { method: 'QRIS' },
-      authHeader(state.userAToken),
+      authHeader(userToken),
     );
-    const { providerRef } = payRes.body as { providerRef: string };
+    const providerRef = getStringField(payRes.body, 'providerRef');
     mockPaymentHook.setPaid(providerRef);
 
     const whPayload = JSON.stringify({
@@ -422,49 +521,119 @@ describe('Security QA: IDOR, Webhook Forgery/Replay, and Payment/Refund Race Con
     });
     expect(whRes.status).toBe(200);
 
-    const day1Id = order.orderDays[0]!.id;
+    const firstDayId = getStringField(order.orderDays[0], 'id');
     const cancelRes = await request(
       'POST',
-      `/api/v1/orders/${order.id}/days/${day1Id}/cancel`,
+      `/api/v1/orders/${order.id}/days/${firstDayId}/cancel`,
       { reason: 'Uji race condition refund' },
-      authHeader(state.userAToken),
+      authHeader(userToken),
     );
     expect(cancelRes.status).toBe(201);
-    const refundId = (cancelRes.body as { id: string }).id;
+    const refundId = getStringField(cancelRes.body, 'id');
 
-    // Dua aksi admin bersamaan pada refundId yang sama: APPROVE dan REJECT
     const [approveRes, rejectRes] = await Promise.all([
       request(
         'PATCH',
         '/api/v1/admin/refunds',
         { refundId, action: 'APPROVE', adminNote: 'Setujui' },
-        authHeader(state.adminToken),
+        authHeader(adminToken),
       ),
       request(
         'PATCH',
         '/api/v1/admin/refunds',
         { refundId, action: 'REJECT', rejectionReason: 'Tolak bersamaan' },
-        authHeader(state.adminToken),
+        authHeader(adminToken),
       ),
     ]);
 
-    // Membuktikan bug TOCTOU: refund dibaca sebelum transaksi, sehingga kedua aksi sama-sama lolos cek status REQUESTED!
-    expect(approveRes.status).toBe(200);
-    expect(rejectRes.status).toBe(200);
+    const raceStatuses = [approveRes.status, rejectRes.status].sort((a, b) => a - b);
+    expect(raceStatuses).toEqual([200, 409]);
+
+    const afterRefund = await db.refund.findUnique({
+      where: { id: refundId },
+      include: { orderDay: true },
+    });
+    if (approveRes.status === 200) {
+      expect(afterRefund?.status).toBe('APPROVED');
+      expect(afterRefund?.orderDay.status).toBe('CANCELLED');
+    } else {
+      expect(afterRefund?.status).toBe('REJECTED');
+      expect(afterRefund?.orderDay.status).toBe('SCHEDULED');
+    }
+
+    // 6b: Dua PROCESS bersamaan pada status APPROVED hanya menerbitkan satu RFD
+    const order2 = await createOrderForUser(userToken, menuId);
+    const payRes2 = await request(
+      'POST',
+      `/api/v1/orders/${order2.id}/pay`,
+      { method: 'QRIS' },
+      authHeader(userToken),
+    );
+    const providerRef2 = getStringField(payRes2.body, 'providerRef');
+    mockPaymentHook.setPaid(providerRef2);
+
+    const whPayload2 = JSON.stringify({
+      event_id: `${PREFIX}evt-refund-proc-race-${order2.id}`,
+      event_type: 'payment.paid',
+      order_id: order2.id,
+      amount: order2.totalAmount,
+      status: 'PAID',
+      provider_ref: providerRef2,
+    });
+    const whRes2 = await request('POST', '/api/v1/webhooks/payment', whPayload2, {
+      'x-signature': webhookSignature(whPayload2),
+    });
+    expect(whRes2.status).toBe(200);
+
+    const secondOrderDayId = getStringField(order2.orderDays[0], 'id');
+    const cancelRes2 = await request(
+      'POST',
+      `/api/v1/orders/${order2.id}/days/${secondOrderDayId}/cancel`,
+      { reason: 'Uji race PROCESS' },
+      authHeader(userToken),
+    );
+    expect(cancelRes2.status).toBe(201);
+    const refundId2 = getStringField(cancelRes2.body, 'id');
+
+    const approve2 = await request(
+      'PATCH',
+      '/api/v1/admin/refunds',
+      { refundId: refundId2, action: 'APPROVE' },
+      authHeader(adminToken),
+    );
+    expect(approve2.status).toBe(200);
+
+    const [proc1, proc2] = await Promise.all([
+      request(
+        'PATCH',
+        '/api/v1/admin/refunds',
+        { refundId: refundId2, action: 'PROCESS', referenceNumber: 'REF-RACE-1' },
+        authHeader(adminToken),
+      ),
+      request(
+        'PATCH',
+        '/api/v1/admin/refunds',
+        { refundId: refundId2, action: 'PROCESS', referenceNumber: 'REF-RACE-2' },
+        authHeader(adminToken),
+      ),
+    ]);
+    expect([proc1.status, proc2.status].sort((a, b) => a - b)).toEqual([200, 409]);
   });
 
   it(
-    '7. Race condition webhook replay + session advisory lock leak: dua webhook identik bersamaan menyebabkan satu 200 dan satu menggantung (>2 detik)',
+    '7. Race condition webhook replay: dua webhook identik bersamaan selesai cepat [200, 200] (satu paid, satu duplicate) tanpa deadlock',
     async () => {
-      const order = await createOrderForUser(state.userAToken!, state.singleMenuId!);
+      const userToken = requireString(state.userAToken, 'userAToken');
+      const menuId = requireString(state.singleMenuId, 'singleMenuId');
+      const order = await createOrderForUser(userToken, menuId);
       const payRes = await request(
         'POST',
         `/api/v1/orders/${order.id}/pay`,
         { method: 'QRIS' },
-        authHeader(state.userAToken),
+        authHeader(userToken),
       );
       expect(payRes.status).toBe(201);
-      const { providerRef } = payRes.body as { providerRef: string };
+      const providerRef = getStringField(payRes.body, 'providerRef');
       mockPaymentHook.setPaid(providerRef);
 
       const payload = JSON.stringify({
@@ -482,17 +651,28 @@ describe('Security QA: IDOR, Webhook Forgery/Replay, and Payment/Refund Race Con
           request('POST', '/api/v1/webhooks/payment', payload, { 'x-signature': sig }),
           request('POST', '/api/v1/webhooks/payment', payload, { 'x-signature': sig }),
         ]).then((res) => ({ kind: 'done' as const, res })),
-        new Promise<{ kind: 'hung' }>((resolve) => setTimeout(() => resolve({ kind: 'hung' }), 2000)),
+        new Promise<{ kind: 'hung' }>((resolve) =>
+          setTimeout(() => resolve({ kind: 'hung' }), 5000),
+        ),
       ]);
 
-      // Membuktikan bug: pg_advisory_lock (session-level) di generateInvoiceNo menyebabkan koneksi kedua menggantung >2 detik
-      // (atau gagal 500 P2002 jika keduanya lolos sebelum lock).
+      expect(raceResult.kind).toBe('done');
       if (raceResult.kind === 'done') {
-        const statuses = raceResult.res.map((r) => r.status).sort((a, b) => a - b);
-        expect(statuses).toEqual([200, 500]);
-      } else {
-        expect(raceResult.kind).toBe('hung');
+        const statuses = raceResult.res.map((r) => r.status);
+        expect(statuses).toEqual([200, 200]);
+
+        const paidCount = raceResult.res.filter(
+          (r) => isRecord(r.body) && r.body.paid === true,
+        ).length;
+        const dupCount = raceResult.res.filter(
+          (r) => isRecord(r.body) && r.body.duplicate === true,
+        ).length;
+        expect(paidCount).toBe(1);
+        expect(dupCount).toBe(1);
       }
+
+      const invoiceCount = await db.invoice.count({ where: { orderId: order.id } });
+      expect(invoiceCount).toBe(1);
     },
     10_000,
   );

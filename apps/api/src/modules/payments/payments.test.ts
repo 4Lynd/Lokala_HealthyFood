@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@lokala/db';
 import { createHmac } from 'node:crypto';
+import { z } from 'zod';
 import { mockPaymentHook } from '../../lib/payment-providers/mock-payment-provider';
 import { makeSignedUrl } from './invoice';
 
@@ -493,6 +494,137 @@ describe('Payments + Invoice (M5)', () => {
       expect(res.headers.get('content-type')).toBe('application/pdf');
       expect(token).toBeTruthy();
       expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
+    });
+    it('download dengan token panjang salah → 401 UNAUTHORIZED (bukan 500)', async () => {
+      const invRes = await getAuth(
+        `/api/v1/orders/${testState.orderAId}/invoice`,
+        testState.userAAccessToken,
+      );
+      const { id: invoiceId } = z.object({ id: z.string() }).parse(invRes.body);
+      const res = await request(
+        'GET',
+        `/api/v1/invoices/${invoiceId}/download?token=short&exp=9999999999999`,
+      );
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe('Regresi QA: race createPayment, replay webhook konkuren, dan late webhook', () => {
+    it('POST /orders/:id/pay paralel menghasilkan satu 201 dan sisanya 409 PAYMENT_ALREADY_EXISTS', async () => {
+      const orderRes = await postAuth(
+        '/api/v1/orders',
+        { weeklyPackageId: testState.packageId, days: [{ dayOfWeek: 4, mealSlot: 'LUNCH' }] },
+        testState.userAAccessToken,
+      );
+      expect(orderRes.status).toBe(201);
+      const { id: orderId } = z.object({ id: z.string() }).parse(orderRes.body);
+
+      const [p1, p2] = await Promise.all([
+        postAuth(`/api/v1/orders/${orderId}/pay`, { method: 'QRIS' }, testState.userAAccessToken),
+        postAuth(`/api/v1/orders/${orderId}/pay`, { method: 'QRIS' }, testState.userAAccessToken),
+      ]);
+      expect([p1.status, p2.status].sort((a, b) => a - b)).toEqual([201, 409]);
+      const conflictRes = p1.status === 409 ? p1 : p2;
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(conflictRes.body).error.code,
+      ).toBe('PAYMENT_ALREADY_EXISTS');
+    });
+
+    it('dua webhook identik paralel keduanya membalas 200 tanpa deadlock dan hanya satu invoice terbit', async () => {
+      const orderRes = await postAuth(
+        '/api/v1/orders',
+        { weeklyPackageId: testState.packageId, days: [{ dayOfWeek: 5, mealSlot: 'LUNCH' }] },
+        testState.userAAccessToken,
+      );
+      expect(orderRes.status).toBe(201);
+      const { id: orderId } = z.object({ id: z.string() }).parse(orderRes.body);
+
+      const payRes = await postAuth(
+        `/api/v1/orders/${orderId}/pay`,
+        { method: 'QRIS' },
+        testState.userAAccessToken,
+      );
+      expect(payRes.status).toBe(201);
+      const { providerRef, amount } = z
+        .object({ providerRef: z.string(), amount: z.number().int() })
+        .parse(payRes.body);
+      mockPaymentHook.setPaid(providerRef);
+
+      const eventObj = {
+        event_id: `evt-parallel-${orderId}`,
+        event_type: 'payment.paid',
+        order_id: orderId,
+        amount,
+        provider_ref: providerRef,
+        status: 'PAID',
+      };
+      const [w1, w2] = await Promise.all([postWebhook(eventObj), postWebhook(eventObj)]);
+      expect([w1.status, w2.status]).toEqual([200, 200]);
+
+      const WebhookBodySchema = z.object({
+        received: z.boolean(),
+        paid: z.boolean().optional(),
+        duplicate: z.boolean().optional(),
+      });
+      const bodies = [WebhookBodySchema.parse(w1.body), WebhookBodySchema.parse(w2.body)];
+      expect(bodies.filter((b) => b.paid === true)).toHaveLength(1);
+      expect(bodies.filter((b) => b.duplicate === true)).toHaveLength(1);
+
+      const invCount = await db.invoice.count({ where: { orderId } });
+      expect(invCount).toBe(1);
+    });
+
+    it('late webhook setelah order CANCELLED tidak mengubah order/payment/orderDay dan membalas 200', async () => {
+      const orderRes = await postAuth(
+        '/api/v1/orders',
+        { weeklyPackageId: testState.packageId, days: [{ dayOfWeek: 4, mealSlot: 'LUNCH' }] },
+        testState.userAAccessToken,
+      );
+      expect(orderRes.status).toBe(201);
+      const { id: orderId } = z.object({ id: z.string() }).parse(orderRes.body);
+
+      const payRes = await postAuth(
+        `/api/v1/orders/${orderId}/pay`,
+        { method: 'QRIS' },
+        testState.userAAccessToken,
+      );
+      expect(payRes.status).toBe(201);
+      const { providerRef, amount } = z
+        .object({ providerRef: z.string(), amount: z.number().int() })
+        .parse(payRes.body);
+
+      const cancelRes = await postAuth(
+        `/api/v1/orders/${orderId}/cancel`,
+        {},
+        testState.userAAccessToken,
+      );
+      expect(cancelRes.status).toBe(200);
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        mockPaymentHook.setPaid(providerRef);
+        const whRes = await postWebhook({
+          event_id: `evt-late-${orderId}`,
+          event_type: 'payment.paid',
+          order_id: orderId,
+          amount,
+          provider_ref: providerRef,
+          status: 'PAID',
+        });
+        expect(whRes.status).toBe(200);
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
+
+      const afterOrder = await db.order.findUnique({
+        where: { id: orderId },
+        include: { payment: true, orderDays: true, invoice: true },
+      });
+      expect(afterOrder?.status).toBe('CANCELLED');
+      expect(afterOrder?.payment?.status).toBe('EXPIRED');
+      expect(afterOrder?.orderDays[0]?.status).toBe('CANCELLED');
+      expect(afterOrder?.invoice).toBeNull();
     });
   });
 });

@@ -14,9 +14,9 @@ type RefundStatus = Prisma.RefundGetPayload<object>['status'];
 
 const REFUND_SEQUENCE_KEY = 'refund_sequence';
 
-function sanitizeReason(reason: string | null | undefined): string | null {
+export function sanitizeReason(reason: string | null | undefined): string | null {
   if (reason === null || reason === undefined) return null;
-  let cleaned = reason
+  const cleaned = reason
     .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
     .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
     .replace(/<[^>]*>/g, '')
@@ -153,7 +153,10 @@ export async function requestCancelDay({
   if (order.status !== 'PAID') {
     throw new Error('ORDER_NOT_PAID');
   }
-  if (!order.payment || order.payment.status !== 'PAID') {
+  if (
+    !order.payment ||
+    (order.payment.status !== 'PAID' && order.payment.status !== 'PARTIALLY_REFUNDED')
+  ) {
     throw new Error('PAYMENT_NOT_PAID');
   }
 
@@ -169,6 +172,15 @@ export async function requestCancelDay({
       throw new Error('PAYMENT_NOT_FOUND');
     }
     await tx.$executeRawUnsafe(`SELECT * FROM payments WHERE id = $1 FOR UPDATE`, payment.id);
+    const lockedPayment = await tx.payment.findUnique({
+      where: { id: payment.id },
+    });
+    if (!lockedPayment) {
+      throw new Error('PAYMENT_NOT_FOUND');
+    }
+    if (lockedPayment.status !== 'PAID' && lockedPayment.status !== 'PARTIALLY_REFUNDED') {
+      throw new Error('PAYMENT_NOT_PAID');
+    }
 
     const orderDay = await tx.orderDay.findUnique({
       where: { id: dayId },
@@ -228,7 +240,7 @@ export async function requestCancelDay({
       'PROCESSING',
       'REFUNDED',
     ]);
-    if (processed + dayAmount > payment.amount) {
+    if (processed + dayAmount > lockedPayment.amount) {
       throw new Error('REFUND_EXCEEDS_PAID_AMOUNT');
     }
 
@@ -303,26 +315,57 @@ export async function processRefund({
   referenceNumber?: string | null;
   rejectionReason?: string | null;
 }) {
-  const refund = await db.refund.findUnique({
-    where: { id: refundId },
-    include: { orderDay: { include: { order: { include: { payment: true } } } } },
-  });
-  if (!refund) {
-    throw new Error('REFUND_NOT_FOUND');
+  if (action === 'REJECT') {
+    const cleanReasonCheck = sanitizeReason(rejectionReason);
+    if (!cleanReasonCheck) {
+      throw new Error('REJECTION_REASON_REQUIRED');
+    }
+  }
+  if (action === 'PROCESS') {
+    const refNumCheck = referenceNumber?.trim();
+    if (!refNumCheck) {
+      throw new Error('REFERENCE_NUMBER_REQUIRED');
+    }
   }
 
   return await db.$transaction(async (tx) => {
-    // Row lock pada payment terkait order (R-04).
+    const initialRefund = await tx.refund.findUnique({
+      where: { id: refundId },
+      select: {
+        id: true,
+        orderDay: { select: { orderId: true } },
+      },
+    });
+    if (!initialRefund) {
+      throw new Error('REFUND_NOT_FOUND');
+    }
+
+    // Row lock pada payment terkait order (R-04) sebelum membaca ulang status refund
+    // agar aksi konkuren pada refund atau order yang sama diserialisasi tanpa deadlock.
     const payment = await tx.payment.findFirst({
-      where: { orderId: refund.orderDay.orderId },
+      where: { orderId: initialRefund.orderDay.orderId },
     });
     if (!payment) {
       throw new Error('PAYMENT_NOT_FOUND');
     }
     await tx.$executeRawUnsafe(`SELECT * FROM payments WHERE id = $1 FOR UPDATE`, payment.id);
+    const lockedPayment = await tx.payment.findUnique({
+      where: { id: payment.id },
+    });
+    if (!lockedPayment) {
+      throw new Error('PAYMENT_NOT_FOUND');
+    }
+
+    const refund = await tx.refund.findUnique({
+      where: { id: refundId },
+      include: { orderDay: { include: { order: true } } },
+    });
+    if (!refund) {
+      throw new Error('REFUND_NOT_FOUND');
+    }
 
     const order = refund.orderDay.order;
-    const paidAmount = payment.amount;
+    const paidAmount = lockedPayment.amount;
 
     if (action === 'APPROVE') {
       if (refund.status !== 'REQUESTED') {
@@ -333,15 +376,24 @@ export async function processRefund({
         tx,
         order.id,
         ['APPROVED', 'PROCESSING', 'REFUNDED'],
-        refundId
+        refundId,
       );
       if (processed + refund.amount > paidAmount) {
         throw new Error('REFUND_EXCEEDS_PAID_AMOUNT');
       }
-      const updatedRefund = await tx.refund.update({
-        where: { id: refundId },
+      const claimed = await tx.refund.updateMany({
+        where: { id: refundId, status: 'REQUESTED' },
         data: { status: 'APPROVED', adminId },
       });
+      if (claimed.count !== 1) {
+        throw new Error('REFUND_NOT_REQUESTED');
+      }
+      const updatedRefund = await tx.refund.findUnique({
+        where: { id: refundId },
+      });
+      if (!updatedRefund) {
+        throw new Error('REFUND_NOT_FOUND');
+      }
       await tx.orderDay.update({
         where: { id: refund.orderDayId },
         data: { status: 'CANCELLED' },
@@ -367,21 +419,30 @@ export async function processRefund({
         entityId: refundId,
         newValues: { adminNote, approvedAmount: refund.amount },
       });
-      return { refund: updatedRefund, action: 'APPROVE' };
+      return { refund: updatedRefund, action: 'APPROVE' as const };
     }
 
     if (action === 'REJECT') {
-      if (refund.status !== 'REQUESTED') {
-        throw new Error('REFUND_NOT_REQUESTED');
-      }
       const cleanReason = sanitizeReason(rejectionReason);
       if (!cleanReason) {
         throw new Error('REJECTION_REASON_REQUIRED');
       }
-      const updatedRefund = await tx.refund.update({
-        where: { id: refundId },
+      if (refund.status !== 'REQUESTED') {
+        throw new Error('REFUND_NOT_REQUESTED');
+      }
+      const claimed = await tx.refund.updateMany({
+        where: { id: refundId, status: 'REQUESTED' },
         data: { status: 'REJECTED', adminId, reason: cleanReason },
       });
+      if (claimed.count !== 1) {
+        throw new Error('REFUND_NOT_REQUESTED');
+      }
+      const updatedRefund = await tx.refund.findUnique({
+        where: { id: refundId },
+      });
+      if (!updatedRefund) {
+        throw new Error('REFUND_NOT_FOUND');
+      }
       await tx.orderDay.update({
         where: { id: refund.orderDayId },
         data: { status: 'SCHEDULED' },
@@ -407,22 +468,22 @@ export async function processRefund({
         entityId: refundId,
         newValues: { rejectionReason: cleanReason, adminNote },
       });
-      return { refund: updatedRefund, action: 'REJECT' };
+      return { refund: updatedRefund, action: 'REJECT' as const };
     }
 
     if (action === 'PROCESS') {
-      if (refund.status !== 'APPROVED') {
-        throw new Error('REFUND_NOT_APPROVED');
-      }
       const refNum = referenceNumber?.trim();
       if (!refNum) {
         throw new Error('REFERENCE_NUMBER_REQUIRED');
       }
+      if (refund.status !== 'APPROVED') {
+        throw new Error('REFUND_NOT_APPROVED');
+      }
       // Jalur MANUAL: admin isi nomor referensi, disimpan ke gatewayRef.
       const rfdNo = await generateRefundNo(tx); // R-07
       const now = new Date();
-      const updatedRefund = await tx.refund.update({
-        where: { id: refundId },
+      const claimed = await tx.refund.updateMany({
+        where: { id: refundId, status: 'APPROVED' },
         data: {
           status: 'REFUNDED',
           gatewayRef: refNum,
@@ -430,9 +491,20 @@ export async function processRefund({
           processedAt: now,
         },
       });
-      const newPaymentStatus = paidAmount === refund.amount ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+      if (claimed.count !== 1) {
+        throw new Error('REFUND_NOT_APPROVED');
+      }
+      const updatedRefund = await tx.refund.findUnique({
+        where: { id: refundId },
+      });
+      if (!updatedRefund) {
+        throw new Error('REFUND_NOT_FOUND');
+      }
+      const totalRefunded = await totalProcessedRefundForOrder(tx, order.id, ['REFUNDED']);
+      const newPaymentStatus =
+        totalRefunded >= paidAmount ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
       await tx.payment.update({
-        where: { id: payment.id },
+        where: { id: lockedPayment.id },
         data: { status: newPaymentStatus },
       });
       await statusLog(tx, {
@@ -445,8 +517,8 @@ export async function processRefund({
       await statusLog(tx, {
         userId: adminId,
         entityType: 'Payment',
-        entityId: payment.id,
-        oldStatus: payment.status,
+        entityId: lockedPayment.id,
+        oldStatus: lockedPayment.status,
         newStatus: newPaymentStatus,
       });
       await auditLog(tx, {
@@ -457,7 +529,12 @@ export async function processRefund({
         oldValues: { status: 'APPROVED' },
         newValues: { status: 'REFUNDED', rfdNo, gatewayRef: refNum, processedAt: now },
       });
-      return { refund: updatedRefund, action: 'PROCESS', rfdNo, paymentStatus: newPaymentStatus };
+      return {
+        refund: updatedRefund,
+        action: 'PROCESS' as const,
+        rfdNo,
+        paymentStatus: newPaymentStatus,
+      };
     }
 
     throw new Error('INVALID_REFUND_ACTION');

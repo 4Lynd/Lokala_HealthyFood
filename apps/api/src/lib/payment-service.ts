@@ -4,10 +4,52 @@
 // nomor nota INV/YYYY/MM/NNNNNN dari sequence, status_logs), P-09 (integer rupiah).
 import { db } from '../lib/db';
 import { getPaymentProvider, type PaymentProvider } from './payment-provider';
-import type { Prisma } from '@lokala/db';
+import { Prisma } from '@lokala/db';
 import { z } from 'zod';
 
 const INVOICE_SEQUENCE_KEY = 'invoice_sequence';
+
+const InvoiceSequenceValueSchema = z.object({
+  year: z.number().int(),
+  month: z.number().int(),
+  lastNumber: z.number().int(),
+});
+
+export function isPrismaUniqueConstraintError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('code' in err)) {
+    return false;
+  }
+  return err.code === 'P2002';
+}
+
+function toNullableJsonValue(value: unknown): Prisma.InputJsonValue | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => toNullableJsonValue(item));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, Prisma.InputJsonValue | null> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        out[k] = toNullableJsonValue(v);
+      }
+    }
+    return out;
+  }
+  return String(value);
+}
+
+export function toInputJsonValue(
+  value: unknown,
+): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  const converted = toNullableJsonValue(value);
+  return converted === null ? Prisma.JsonNull : converted;
+}
 
 // ---- Buat pembayaran (dipakai oleh POST /orders/:id/pay) ----
 export async function createPayment({
@@ -21,95 +63,116 @@ export async function createPayment({
   method: 'QRIS' | 'VA';
   bank?: string | null;
 }) {
-  const order = await db.order.findUnique({
-    where: { id: orderId },
-    select: {
-      id: true,
-      userId: true,
-      status: true,
-      totalAmount: true,
-      payment: true,
-    },
-  });
-  if (!order) {
-    throw new Error('ORDER_NOT_FOUND');
-  }
-  if (order.userId !== userId) {
-    throw new Error('ORDER_NOT_OWNED');
-  }
-  if (order.status !== 'PENDING_PAYMENT') {
-    throw new Error('ORDER_NOT_PENDING_PAYMENT');
-  }
-  if (order.payment) {
-    throw new Error('PAYMENT_ALREADY_EXISTS');
-  }
+  try {
+    return await db.$transaction(async (tx) => {
+      // Kunci baris order agar pemanggilan POST /orders/:id/pay bersamaan diserialisasi
+      // sebelum memanggil gateway dan menulis ke tabel payments.
+      const lockedOrders = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT id FROM orders WHERE id = $1 FOR UPDATE`,
+        orderId,
+      );
+      if (lockedOrders.length === 0) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
 
-  const amount = order.totalAmount; // total dihitung server (P-03), integer rupiah
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw new Error('INVALID_AMOUNT');
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          totalAmount: true,
+          payment: { select: { id: true } },
+        },
+      });
+      if (!order) {
+        throw new Error('ORDER_NOT_FOUND');
+      }
+      if (order.userId !== userId) {
+        throw new Error('ORDER_NOT_OWNED');
+      }
+      if (order.status !== 'PENDING_PAYMENT') {
+        throw new Error('ORDER_NOT_PENDING_PAYMENT');
+      }
+      if (order.payment) {
+        throw new Error('PAYMENT_ALREADY_EXISTS');
+      }
+
+      const amount = order.totalAmount; // total dihitung server (P-03), integer rupiah
+      if (!Number.isInteger(amount) || amount <= 0) {
+        throw new Error('INVALID_AMOUNT');
+      }
+
+      // DEFAULT_PAY_WINDOW_HOURS: batas waktu pembayaran default 2 jam.
+      const DEFAULT_PAY_WINDOW_HOURS = 2;
+      const payWindowSetting = await tx.setting.findUnique({
+        where: { key: 'payment_window_hours' },
+      });
+      const payWindowSchema = z.object({ hours: z.number().int().positive() });
+      const payWindowParsed = payWindowSchema.safeParse(payWindowSetting?.value);
+      const payWindowHours = payWindowParsed.success
+        ? payWindowParsed.data.hours
+        : DEFAULT_PAY_WINDOW_HOURS;
+      const expiredAt = new Date(Date.now() + payWindowHours * 60 * 60 * 1000);
+
+      const provider = getPaymentProvider();
+      let providerRef: string;
+      let qrString: string | null = null;
+      let vaNumber: string | null = null;
+
+      if (method === 'QRIS') {
+        const res = await provider.createQris(orderId, amount, expiredAt);
+        providerRef = res.providerRef;
+        qrString = res.qrString;
+      } else {
+        const res = await provider.createVirtualAccount(
+          orderId,
+          amount,
+          bank ?? 'bca',
+          expiredAt,
+        );
+        providerRef = res.providerRef;
+        vaNumber = res.vaNumber;
+      }
+
+      const payment = await tx.payment.create({
+        data: {
+          orderId,
+          method,
+          status: 'PENDING',
+          amount,
+          providerRef,
+          expiredAt,
+          metadata: { provider: 'mock', method, bank: bank ?? null },
+        },
+      });
+
+      return {
+        paymentId: payment.id,
+        method: payment.method,
+        amount: payment.amount,
+        providerRef: payment.providerRef,
+        qrString,
+        vaNumber,
+        expiredAt: payment.expiredAt,
+      };
+    });
+  } catch (err: unknown) {
+    if (isPrismaUniqueConstraintError(err)) {
+      throw new Error('PAYMENT_ALREADY_EXISTS');
+    }
+    throw err;
   }
-
-  // DEFAULT_PAY_WINDOW_HOURS: batas waktu pembayaran default 2 jam.
-  const DEFAULT_PAY_WINDOW_HOURS = 2;
-  const payWindowSetting = await db.setting.findUnique({
-    where: { key: 'payment_window_hours' },
-  });
-  const payWindowSchema = z.object({ hours: z.number().int().positive() });
-  const payWindowParsed = payWindowSchema.safeParse(payWindowSetting?.value);
-  const payWindowHours = payWindowParsed.success ? payWindowParsed.data.hours : DEFAULT_PAY_WINDOW_HOURS;
-  const expiredAt = new Date(Date.now() + payWindowHours * 60 * 60 * 1000);
-
-  const provider = getPaymentProvider();
-  let providerRef: string;
-  let qrString: string | null = null;
-  let vaNumber: string | null = null;
-
-  if (method === 'QRIS') {
-    const res = await provider.createQris(orderId, amount, expiredAt);
-    providerRef = res.providerRef;
-    qrString = res.qrString;
-  } else {
-    const res = await provider.createVirtualAccount(
-      orderId,
-      amount,
-      bank ?? 'bca',
-      expiredAt,
-    );
-    providerRef = res.providerRef;
-    vaNumber = res.vaNumber;
-  }
-
-  const payment = await db.payment.create({
-    data: {
-      orderId,
-      method,
-      status: 'PENDING',
-      amount,
-      providerRef,
-      expiredAt,
-      metadata: { provider: 'mock', method, bank: bank ?? null },
-    },
-  });
-
-  return {
-    paymentId: payment.id,
-    method: payment.method,
-    amount: payment.amount,
-    providerRef: payment.providerRef,
-    qrString,
-    vaNumber,
-    expiredAt: payment.expiredAt,
-  };
 }
 
 // ---- Generate nomor nota INV/YYYY/MM/NNNNNN dari sequence (dengan row lock) ----
 async function generateInvoiceNo(tx: Prisma.TransactionClient): Promise<string> {
   // Advisory lock transaksi-level mencegah race condition saat dua pembayaran
   // bersamaan menghasilkan nomor nota yang sama. Otomatis dilepas saat commit/rollback.
-  await tx.$executeRawUnsafe(`SELECT pg_advisory_lock(hashtext($1))`, INVOICE_SEQUENCE_KEY);
+  await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))`, INVOICE_SEQUENCE_KEY);
 
   const locked = await tx.$queryRawUnsafe<
-    Array<{ key: string; value: any }>
+    Array<{ key: string; value: unknown }>
   >(`SELECT * FROM settings WHERE key = $1 FOR UPDATE`, INVOICE_SEQUENCE_KEY);
 
   const now = new Date();
@@ -119,9 +182,9 @@ async function generateInvoiceNo(tx: Prisma.TransactionClient): Promise<string> 
   let lastNumber = 0;
   const existing = locked[0];
   if (existing) {
-    const val = existing.value as { year?: number; month?: number; lastNumber?: number } | null;
-    if (val && val.year === year && val.month === month && typeof val.lastNumber === 'number') {
-      lastNumber = val.lastNumber;
+    const parsed = InvoiceSequenceValueSchema.safeParse(existing.value);
+    if (parsed.success && parsed.data.year === year && parsed.data.month === month) {
+      lastNumber = parsed.data.lastNumber;
     }
   }
   const nextNumber = lastNumber + 1;
@@ -165,18 +228,50 @@ async function statusLog(
   });
 }
 
+export interface WebhookEventRecordInput {
+  eventId: string;
+  eventType: string;
+  rawPayload: unknown;
+}
+
 // ---- Tandai lunas + terbit nota dalam SATU transaksi DB (P-07) ----
 // Dipakai oleh webhook setelah verifikasi signature + idempotensi + cek amount + konfirmasi gateway.
 export async function markPaidAndIssueInvoice({
   paymentId,
   providerRef,
   paidAt,
+  webhookEvent,
 }: {
   paymentId: string;
   providerRef: string;
   paidAt?: Date;
+  webhookEvent?: WebhookEventRecordInput;
 }) {
   return await db.$transaction(async (tx) => {
+    // Kunci baris payment agar dua webhook konkuren untuk order/payment yang sama diserialisasi.
+    await tx.$executeRawUnsafe(`SELECT id FROM payments WHERE id = $1 FOR UPDATE`, paymentId);
+
+    if (webhookEvent) {
+      const existingEvt = await tx.paymentEvent.findUnique({
+        where: { eventId: webhookEvent.eventId },
+        select: { id: true },
+      });
+      if (existingEvt) {
+        const currentPayment = await tx.payment.findUnique({
+          where: { id: paymentId },
+          include: { order: true, invoice: true },
+        });
+        return {
+          payment: currentPayment,
+          order: currentPayment?.order ?? null,
+          invoice: currentPayment?.invoice ?? null,
+          alreadyPaid: currentPayment?.status === 'PAID',
+          duplicate: true,
+          anomaly: false,
+        };
+      }
+    }
+
     const payment = await tx.payment.findUnique({
       where: { id: paymentId },
       include: { order: true, invoice: true },
@@ -184,20 +279,67 @@ export async function markPaidAndIssueInvoice({
     if (!payment) {
       throw new Error('PAYMENT_NOT_FOUND');
     }
-    if (payment.status === 'PAID') {
-      // Idempotensi: sudah lunas, tidak buat nota baru.
-      return { payment, invoice: payment.invoice, alreadyPaid: true };
-    }
-    if (payment.providerRef !== providerRef) {
-      throw new Error('PROVIDER_REF_MISMATCH');
-    }
-
     const order = payment.order;
     if (!order) {
       throw new Error('ORDER_NOT_FOUND');
     }
-    if (order.status === 'PAID') {
-      throw new Error('ORDER_ALREADY_PAID');
+
+    if (payment.status === 'PAID' && order.status === 'PAID') {
+      // Idempotensi: sudah lunas, tidak buat nota baru.
+      if (webhookEvent) {
+        await tx.paymentEvent.create({
+          data: {
+            eventId: webhookEvent.eventId,
+            paymentId,
+            eventType: `${webhookEvent.eventType}.already_paid`,
+            rawPayload: toInputJsonValue(webhookEvent.rawPayload),
+          },
+        });
+      }
+      return {
+        payment,
+        order,
+        invoice: payment.invoice,
+        alreadyPaid: true,
+        duplicate: false,
+        anomaly: false,
+      };
+    }
+
+    if (payment.providerRef !== providerRef) {
+      throw new Error('PROVIDER_REF_MISMATCH');
+    }
+
+    // Hanya boleh mengubah ke PAID bila payment PENDING dan order PENDING_PAYMENT.
+    // Jika order sudah CANCELLED/EXPIRED (atau status lain), jangan ubah order/payment/orderDay.
+    if (payment.status !== 'PENDING' || order.status !== 'PENDING_PAYMENT') {
+      console.warn(
+        JSON.stringify({
+          event: 'PAYMENT_LATE_WEBHOOK_ANOMALY',
+          orderId: order.id,
+          paymentId: payment.id,
+          orderStatus: order.status,
+          paymentStatus: payment.status,
+        }),
+      );
+      if (webhookEvent) {
+        await tx.paymentEvent.create({
+          data: {
+            eventId: webhookEvent.eventId,
+            paymentId,
+            eventType: `${webhookEvent.eventType}.late_anomaly`,
+            rawPayload: toInputJsonValue(webhookEvent.rawPayload),
+          },
+        });
+      }
+      return {
+        payment,
+        order,
+        invoice: payment.invoice,
+        alreadyPaid: false,
+        duplicate: false,
+        anomaly: true,
+      };
     }
 
     // 1. Payment → PAID
@@ -245,7 +387,25 @@ export async function markPaidAndIssueInvoice({
       newStatus: 'PAID',
     });
 
-    return { payment: updatedPayment, order: updatedOrder, invoice, alreadyPaid: false };
+    if (webhookEvent) {
+      await tx.paymentEvent.create({
+        data: {
+          eventId: webhookEvent.eventId,
+          paymentId,
+          eventType: webhookEvent.eventType,
+          rawPayload: toInputJsonValue(webhookEvent.rawPayload),
+        },
+      });
+    }
+
+    return {
+      payment: updatedPayment,
+      order: updatedOrder,
+      invoice,
+      alreadyPaid: false,
+      duplicate: false,
+      anomaly: false,
+    };
   });
 }
 
@@ -384,12 +544,16 @@ export async function reconcilePendingPayments() {
     }
     const gw = await provider.getStatus(p.providerRef);
     if (gw.status === 'PAID') {
-      await markPaidAndIssueInvoice({
+      const paidRes = await markPaidAndIssueInvoice({
         paymentId: p.id,
         providerRef: p.providerRef,
         paidAt: gw.paidAt,
       });
-      results.push({ providerRef: p.providerRef, gatewayStatus: 'PAID', action: 'marked_paid' });
+      results.push({
+        providerRef: p.providerRef,
+        gatewayStatus: 'PAID',
+        action: paidRes.anomaly ? 'anomaly_skipped' : 'marked_paid',
+      });
     } else if (gw.status === 'EXPIRED' || gw.status === 'FAILED') {
       await db.$transaction(async (tx) => {
         await tx.payment.update({

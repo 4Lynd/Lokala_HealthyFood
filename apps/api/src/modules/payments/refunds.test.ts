@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@lokala/db';
+import { z } from 'zod';
 
 const db = new PrismaClient();
 let app: { fetch: (request: Request) => Response | Promise<Response> };
@@ -795,6 +796,185 @@ describe('Refund (M6)', () => {
       expect(od?.status).toBe('IN_PRODUCTION');
       const refundCount = await db.refund.count({ where: { orderDayId: dayId } });
       expect(refundCount).toBe(0);
+    });
+  });
+
+  describe('Regresi QA: PARTIALLY_REFUNDED, batas total refund (row lock), Zod & TOCTOU', () => {
+    it('mengizinkan refund sesi berikutnya pada PARTIALLY_REFUNDED dan menjaga total refund <= pembayaran pada pengajuan paralel', async () => {
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const packageId = testState.packageId;
+      if (!packageId) throw new Error('Package tidak ditemukan');
+
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: packageId,
+          status: 'PAID',
+          totalAmount: 80000,
+          deliveryFee: 0,
+          weekStart: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(Date.now() + 37 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [
+              { dayOfWeek: 1, mealSlot: 'LUNCH', status: 'SCHEDULED', dayPrice: 40000, deliveryFee: 0 },
+              { dayOfWeek: 2, mealSlot: 'LUNCH', status: 'SCHEDULED', dayPrice: 40000, deliveryFee: 0 },
+              { dayOfWeek: 3, mealSlot: 'LUNCH', status: 'SCHEDULED', dayPrice: 40000, deliveryFee: 0 },
+            ],
+          },
+        },
+        include: { orderDays: { orderBy: { dayOfWeek: 'asc' } } },
+      });
+      const d1 = order.orderDays[0];
+      const d2 = order.orderDays[1];
+      const d3 = order.orderDays[2];
+      if (!d1 || !d2 || !d3) throw new Error('OrderDays tidak lengkap');
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 80000,
+          providerRef: `refund-reg-partial-${order.id}`,
+          paidAt: new Date(),
+        },
+      });
+
+      // 1) Refund sesi 1 sampai REFUNDED -> payment menjadi PARTIALLY_REFUNDED (sisa dana 40.000)
+      const c1 = await postAuth(
+        `/api/v1/orders/${order.id}/days/${d1.id}/cancel`,
+        { reason: 'Sesi 1 batal' },
+        testState.userAAccessToken,
+      );
+      expect(c1.status).toBe(201);
+      const { id: r1Id } = z.object({ id: z.string() }).parse(c1.body);
+
+      const app1 = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: r1Id, action: 'APPROVE' },
+        testState.adminAccessToken,
+      );
+      expect(app1.status).toBe(200);
+
+      const proc1 = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: r1Id, action: 'PROCESS', referenceNumber: 'REF-REG-001' },
+        testState.adminAccessToken,
+      );
+      expect(proc1.status).toBe(200);
+      expect(z.object({ paymentStatus: z.string() }).parse(proc1.body).paymentStatus).toBe(
+        'PARTIALLY_REFUNDED',
+      );
+
+      // 2) Dua pengajuan paralel pada PARTIALLY_REFUNDED (masing-masing 40.000, sisa dana hanya 40.000)
+      const [c2, c3] = await Promise.all([
+        postAuth(
+          `/api/v1/orders/${order.id}/days/${d2.id}/cancel`,
+          { reason: 'Sesi 2 batal paralel' },
+          testState.userAAccessToken,
+        ),
+        postAuth(
+          `/api/v1/orders/${order.id}/days/${d3.id}/cancel`,
+          { reason: 'Sesi 3 batal paralel' },
+          testState.userAAccessToken,
+        ),
+      ]);
+
+      const statuses = [c2.status, c3.status].sort((a, b) => a - b);
+      expect(statuses).toEqual([201, 409]);
+
+      const rejected = c2.status === 409 ? c2 : c3;
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(rejected.body).error.code,
+      ).toBe('CONFLICT');
+
+      const activeRefunds = await db.refund.findMany({
+        where: {
+          orderDay: { orderId: order.id },
+          status: { in: ['REQUESTED', 'APPROVED', 'PROCESSING', 'REFUNDED'] },
+        },
+      });
+      const totalRefundAmount = activeRefunds.reduce((sum, item) => sum + item.amount, 0);
+      expect(totalRefundAmount).toBe(80000);
+    });
+
+    it('menolak REJECT tanpa rejectionReason dan PROCESS tanpa referenceNumber dengan 400 sebelum lookup DB, serta mencegah TOCTOU APPROVE vs REJECT', async () => {
+      const missingReason = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: 'non-existent-id', action: 'REJECT' },
+        testState.adminAccessToken,
+      );
+      expect(missingReason.status).toBe(400);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(missingReason.body).error.code,
+      ).toBe('VALIDATION_ERROR');
+
+      const missingRef = await patchAuth(
+        '/api/v1/admin/refunds',
+        { refundId: 'non-existent-id', action: 'PROCESS' },
+        testState.adminAccessToken,
+      );
+      expect(missingRef.status).toBe(400);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(missingRef.body).error.code,
+      ).toBe('VALIDATION_ERROR');
+
+      const user = await db.user.findUnique({ where: { email: USER_EMAIL } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const packageId = testState.packageId;
+      if (!packageId) throw new Error('Package tidak ditemukan');
+
+      const order = await db.order.create({
+        data: {
+          userId: user.id,
+          weeklyPackageId: packageId,
+          status: 'PAID',
+          totalAmount: 50000,
+          deliveryFee: 0,
+          weekStart: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          weekEnd: new Date(Date.now() + 37 * 24 * 60 * 60 * 1000),
+          orderDays: {
+            create: [{ dayOfWeek: 4, mealSlot: 'LUNCH', status: 'SCHEDULED', dayPrice: 50000, deliveryFee: 0 }],
+          },
+        },
+        include: { orderDays: true },
+      });
+      const od = order.orderDays[0];
+      if (!od) throw new Error('OrderDay tidak ditemukan');
+
+      await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'QRIS',
+          status: 'PAID',
+          amount: 50000,
+          providerRef: `refund-reg-toctou-${order.id}`,
+          paidAt: new Date(),
+        },
+      });
+
+      const cancelRes = await postAuth(
+        `/api/v1/orders/${order.id}/days/${od.id}/cancel`,
+        { reason: 'Uji TOCTOU' },
+        testState.userAAccessToken,
+      );
+      expect(cancelRes.status).toBe(201);
+      const { id: refundId } = z.object({ id: z.string() }).parse(cancelRes.body);
+
+      const [rApprove, rReject] = await Promise.all([
+        patchAuth(
+          '/api/v1/admin/refunds',
+          { refundId, action: 'APPROVE' },
+          testState.adminAccessToken,
+        ),
+        patchAuth(
+          '/api/v1/admin/refunds',
+          { refundId, action: 'REJECT', rejectionReason: 'Tolak paralel' },
+          testState.adminAccessToken,
+        ),
+      ]);
+      expect([rApprove.status, rReject.status].sort((a, b) => a - b)).toEqual([200, 409]);
     });
   });
 

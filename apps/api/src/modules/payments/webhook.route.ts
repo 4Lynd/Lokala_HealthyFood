@@ -10,19 +10,48 @@ import { Hono } from 'hono';
 import { rateLimit } from '../../lib/rate-limit';
 import { db } from '../../lib/db';
 import { getPaymentProvider } from '../../lib/payment-provider';
-import { markPaidAndIssueInvoice, attachInvoicePdf } from '../../lib/payment-service';
+import {
+  markPaidAndIssueInvoice,
+  attachInvoicePdf,
+  isPrismaUniqueConstraintError,
+  toInputJsonValue,
+} from '../../lib/payment-service';
 import { generateInvoicePdf, makeSignedUrl } from './invoice';
 
 const app = new Hono();
 
 app.use('*', rateLimit({ windowMs: 60_000, max: 120 }));
 
-app.onError((err, c) => {
+app.onError((_err, c) => {
   return c.json({ error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } }, 500);
 });
 
 async function parseRawBody(c: { req: { text: () => Promise<string> } }): Promise<string> {
   return await c.req.text();
+}
+
+async function recordPaymentEventOrDuplicate(data: {
+  eventId: string;
+  paymentId: string;
+  eventType: string;
+  rawPayload: unknown;
+}): Promise<{ duplicate: boolean }> {
+  try {
+    await db.paymentEvent.create({
+      data: {
+        eventId: data.eventId,
+        paymentId: data.paymentId,
+        eventType: data.eventType,
+        rawPayload: toInputJsonValue(data.rawPayload),
+      },
+    });
+    return { duplicate: false };
+  } catch (err: unknown) {
+    if (isPrismaUniqueConstraintError(err)) {
+      return { duplicate: true };
+    }
+    throw err;
+  }
 }
 
 // ---- POST /api/v1/webhooks/payment (publik, gateway) ----
@@ -67,28 +96,30 @@ app.post(
     }
     if (order.payment.amount !== verified.amount) {
       // Amount tidak cocok: tandai anomali, JANGAN lunas.
-      await db.paymentEvent.create({
-        data: {
-          eventId: verified.eventId,
-          paymentId: order.payment.id,
-          eventType: verified.eventType + '.amount_mismatch',
-          rawPayload: verified.rawPayload as any,
-        },
+      const evt = await recordPaymentEventOrDuplicate({
+        eventId: verified.eventId,
+        paymentId: order.payment.id,
+        eventType: verified.eventType + '.amount_mismatch',
+        rawPayload: verified.rawPayload,
       });
+      if (evt.duplicate) {
+        return c.json({ received: true, duplicate: true }, 200);
+      }
       return c.json(
         { error: { code: 'VALIDATION_ERROR', message: 'Nominal webhook tidak cocok dengan order' } },
         400,
       );
     }
-    if (order.payment.status === 'PAID') {
-      await db.paymentEvent.create({
-        data: {
-          eventId: verified.eventId,
-          paymentId: order.payment.id,
-          eventType: verified.eventType + '.already_paid',
-          rawPayload: verified.rawPayload as any,
-        },
+    if (order.payment.status === 'PAID' && order.status === 'PAID') {
+      const evt = await recordPaymentEventOrDuplicate({
+        eventId: verified.eventId,
+        paymentId: order.payment.id,
+        eventType: verified.eventType + '.already_paid',
+        rawPayload: verified.rawPayload,
       });
+      if (evt.duplicate) {
+        return c.json({ received: true, duplicate: true }, 200);
+      }
       return c.json({ received: true, alreadyPaid: true }, 200);
     }
 
@@ -98,30 +129,39 @@ app.post(
       return c.json({ error: { code: 'CONFLICT', message: 'Status gateway belum lunas' } }, 409);
     }
 
-    // Langkah 5: satu transaksi DB: payment→PAID, order→PAID, nota, status_logs.
+    // Langkah 5: satu transaksi DB: payment→PAID, order→PAID, nota, status_logs, payment_events.
     let result;
     try {
       result = await markPaidAndIssueInvoice({
         paymentId: order.payment.id,
         providerRef: order.payment.providerRef,
         paidAt: gwStatus.paidAt,
+        webhookEvent: {
+          eventId: verified.eventId,
+          eventType: verified.eventType,
+          rawPayload: verified.rawPayload,
+        },
       });
-    } catch (err: any) {
-      if (err.message === 'PAYMENT_NOT_FOUND' || err.message === 'PROVIDER_REF_MISMATCH') {
+    } catch (err: unknown) {
+      if (isPrismaUniqueConstraintError(err)) {
+        return c.json({ received: true, duplicate: true }, 200);
+      }
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'PAYMENT_NOT_FOUND' || code === 'PROVIDER_REF_MISMATCH') {
         return c.json({ error: { code: 'CONFLICT', message: 'Data pembayaran tidak konsisten' } }, 409);
       }
       throw err;
     }
 
-    // Catat event webhook (sudah diketahui paymentId).
-    await db.paymentEvent.create({
-      data: {
-        eventId: verified.eventId,
-        paymentId: order.payment.id,
-        eventType: verified.eventType,
-        rawPayload: verified.rawPayload as any,
-      },
-    });
+    if (result.duplicate) {
+      return c.json({ received: true, duplicate: true }, 200);
+    }
+    if (result.anomaly) {
+      return c.json({ received: true, paid: false, anomaly: true }, 200);
+    }
+    if (result.alreadyPaid) {
+      return c.json({ received: true, alreadyPaid: true }, 200);
+    }
 
     // Langkah 6: PDF di luar transaksi (P-11).
     if (!result.alreadyPaid && result.invoice) {

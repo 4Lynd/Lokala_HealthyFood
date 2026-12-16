@@ -96,7 +96,12 @@ app.openapi(payOrderRoute, async (c) => {
     }
     if (code === 'PAYMENT_ALREADY_EXISTS') {
       return c.json(
-        { error: { code: 'CONFLICT', message: 'Pembayaran sudah ada untuk pesanan ini' } },
+        {
+          error: {
+            code: 'PAYMENT_ALREADY_EXISTS',
+            message: 'Pembayaran sudah ada untuk pesanan ini',
+          },
+        },
         409,
       );
     }

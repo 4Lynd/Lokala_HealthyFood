@@ -14,10 +14,32 @@ import {
   RefundStatusEnum,
 } from '@lokala/shared';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
-import { listRefunds, processRefund, requestCancelDay } from '../../lib/refund-service';
+import {
+  listRefunds,
+  processRefund,
+  requestCancelDay,
+  sanitizeReason,
+} from '../../lib/refund-service';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
+
+export const AdminRefundActionBodySchema = RefundActionSchema.superRefine((val, ctx) => {
+  if (val.action === 'REJECT' && !sanitizeReason(val.rejectionReason)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['rejectionReason'],
+      message: 'Alasan penolakan wajib diisi',
+    });
+  }
+  if (val.action === 'PROCESS' && (!val.referenceNumber || val.referenceNumber.trim().length === 0)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['referenceNumber'],
+      message: 'Nomor referensi wajib diisi untuk proses manual',
+    });
+  }
+});
 
 const RefundActorSummarySchema = z.object({
   id: z.string(),
@@ -217,6 +239,12 @@ app.openapi(cancelDayRoute, async (c) => {
         409,
       );
     }
+    if (code === 'REFUND_EXCEEDS_PAID_AMOUNT') {
+      return c.json(
+        { error: { code: 'CONFLICT', message: 'Total refund melebihi dana yang dibayar' } },
+        409,
+      );
+    }
     if (code === 'INVALID_AMOUNT') {
       return c.json(
         { error: { code: 'VALIDATION_ERROR', message: 'Nominal refund tidak valid' } },
@@ -269,7 +297,7 @@ const adminProcessRefundRoute = createRoute({
       required: true,
       content: {
         'application/json': {
-          schema: RefundActionSchema,
+          schema: AdminRefundActionBodySchema,
         },
       },
     },

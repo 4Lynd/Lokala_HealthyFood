@@ -498,7 +498,7 @@ describe('Functional QA: Alur Lintas Peran End-to-End (Pesan -> Bayar -> Masak -
     expect(sessions2.some((s) => s.orderDayId === lunchDay2Id)).toBe(true);
   });
 
-  it('Reproduksi Bug Fungsional: (1) Sesi ke-2 ditolak refund setelah PARTIALLY_REFUNDED, (2) Senin LUNCH tidak bisa dipesan pada weekStart Senin 00:00 UTC', async () => {
+  it('Regresi FQA-02 & Catatan FQA-03: (1) Sesi ke-2 berhasil di-refund setelah PARTIALLY_REFUNDED hingga REFUNDED penuh, (2) FQA-03 Senin LUNCH menunggu keputusan bisnis', async () => {
     // 1. Buat order dengan 2 sesi, bayar, refund sesi pertama sampai REFUNDED (payment -> PARTIALLY_REFUNDED)
     await setTimeAndRelogin('2027-07-05T08:00:00+07:00');
     const orderRes = await apiRequest(app, 'POST', '/api/v1/orders', {
@@ -513,8 +513,11 @@ describe('Functional QA: Alur Lintas Peran End-to-End (Pesan -> Bayar -> Masak -
     });
     expect(orderRes.status).toBe(201);
     const order = orderRes.body as { id: string; orderDays: Array<{ id: string; mealSlot: string }> };
-    const day1 = order.orderDays[0]!;
-    const day2 = order.orderDays[1]!;
+    const day1 = order.orderDays[0];
+    const day2 = order.orderDays[1];
+    if (!day1 || !day2) {
+      throw new Error('OrderDays tidak lengkap');
+    }
 
     const payRes = await apiRequest(app, 'POST', `/api/v1/orders/${order.id}/pay`, {
       token: tokens.user,
@@ -538,17 +541,31 @@ describe('Functional QA: Alur Lintas Peran End-to-End (Pesan -> Bayar -> Masak -
       token: tokens.admin,
       body: { refundId: r1Id, action: 'APPROVE' },
     });
-    await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
+    const p1 = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
       token: tokens.admin,
       body: { refundId: r1Id, action: 'PROCESS', referenceNumber: 'REF-PARTIAL-1' },
     });
+    expect(p1.status).toBe(200);
+    expect((p1.body as { paymentStatus: string }).paymentStatus).toBe('PARTIALLY_REFUNDED');
 
-    // Coba batalkan sesi ke-2 pada order yang sama -> terblokir 409 karena payment.status === 'PARTIALLY_REFUNDED'
+    // Batalkan sesi ke-2 pada order yang sama saat payment.status === 'PARTIALLY_REFUNDED' -> 201
     const r2 = await apiRequest(app, 'POST', `/api/v1/orders/${order.id}/days/${day2.id}/cancel`, {
       token: tokens.user,
       body: { reason: 'Batal sesi 2' },
     });
-    expect(r2.status).toBe(409);
+    expect(r2.status).toBe(201);
+    const r2Id = (r2.body as { id: string }).id;
+    const app2 = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
+      token: tokens.admin,
+      body: { refundId: r2Id, action: 'APPROVE' },
+    });
+    expect(app2.status).toBe(200);
+    const p2 = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
+      token: tokens.admin,
+      body: { refundId: r2Id, action: 'PROCESS', referenceNumber: 'REF-PARTIAL-2' },
+    });
+    expect(p2.status).toBe(200);
+    expect((p2.body as { paymentStatus: string }).paymentStatus).toBe('REFUNDED');
 
     // 2. Paket dengan weekStart = Senin 00:00 UTC (2027-07-05T00:00:00Z) & dayOfWeek 1 (LUNCH)
     const pkgMonRes = await apiRequest(app, 'POST', '/api/v1/admin/packages', {

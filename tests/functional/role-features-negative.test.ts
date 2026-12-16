@@ -378,10 +378,26 @@ describe('Functional QA: Fitur per Peran & Kasus Negatif', () => {
       expect([400, 403, 409]).toContain(selfDemote.status);
     });
 
-    it('PATCH /admin/refunds dengan refundId tidak ada -> 404, dan action invalid -> 400', async () => {
-      const notFound = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
+    it('PATCH /admin/refunds memvalidasi REJECT/PROCESS di Zod (400 sebelum DB), refundId tidak ada -> 404, dan action invalid -> 400', async () => {
+      const missingRejectReason = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
         token: tokens.admin,
         body: { refundId: '00000000-0000-4000-8000-000000000001', action: 'REJECT' },
+      });
+      expect(missingRejectReason.status).toBe(400);
+
+      const missingRefNumber = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
+        token: tokens.admin,
+        body: { refundId: '00000000-0000-4000-8000-000000000001', action: 'PROCESS' },
+      });
+      expect(missingRefNumber.status).toBe(400);
+
+      const notFound = await apiRequest(app, 'PATCH', '/api/v1/admin/refunds', {
+        token: tokens.admin,
+        body: {
+          refundId: '00000000-0000-4000-8000-000000000001',
+          action: 'REJECT',
+          rejectionReason: 'Alasan valid tetapi ID tidak ada',
+        },
       });
       expect(notFound.status).toBe(404);
 

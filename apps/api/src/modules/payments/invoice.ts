@@ -162,10 +162,13 @@ export function validateSignedUrl({
   exp: string;
 }): boolean {
   const expiresAt = Number(exp);
-  if (!expiresAt || Date.now() > expiresAt) return false;
+  if (!Number.isFinite(expiresAt) || expiresAt <= 0 || Date.now() > expiresAt) return false;
   const payload = `${invoiceId}:${expiresAt}`;
   const expected = createHmac('sha256', SIGNED_URL_SECRET).update(payload).digest('hex');
-  return timingSafeEqual(Buffer.from(token), Buffer.from(expected));
+  const tokenBuf = Buffer.from(token, 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (tokenBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(tokenBuf, expectedBuf);
 }
 
 // ---- Ambil file PDF dari storage ----

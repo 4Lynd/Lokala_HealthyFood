@@ -643,12 +643,15 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     expect(listAssignRes.status).toBe(200);
     expect(AssignmentListResponseSchema.safeParse(listAssignRes.json).success).toBe(true);
 
+    const emptyFutureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
     const genAssignRes = await rawRequest('POST', '/api/v1/admin/assignments/generate', {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ date: '2026-12-20' }),
+      body: JSON.stringify({ date: emptyFutureDate }),
     });
     expect(genAssignRes.status).toBe(200);
     expect(AssignmentGenerateResponseSchema.safeParse(genAssignRes.json).success).toBe(true);
