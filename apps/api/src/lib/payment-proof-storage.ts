@@ -115,3 +115,4 @@ export async function readPaymentQrisFile(
 export async function deletePaymentQrisFile(name: string | null | undefined): Promise<void> {
   return deleteImageFromPrivateDir(PAYMENT_SETTINGS_DIR, name);
 }
+

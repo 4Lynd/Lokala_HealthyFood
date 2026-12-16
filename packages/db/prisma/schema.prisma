@@ -110,15 +110,15 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  addresses             Address[]
-  orders                Order[]
-  refundsAsUser         Refund[]            @relation("RefundUser")
-  refundsAsAdmin        Refund[]            @relation("RefundAdmin")
-  orderNotes            OrderNote[]
-  refreshTokens         RefreshToken[]
-  pushTokens            PushToken[]
-  statusLogs            StatusLog[]
-  auditLogs             AuditLog[]
+  addresses          Address[]
+  orders             Order[]
+  refundsAsUser      Refund[]            @relation("RefundUser")
+  refundsAsAdmin     Refund[]            @relation("RefundAdmin")
+  orderNotes         OrderNote[]
+  refreshTokens      RefreshToken[]
+  pushTokens         PushToken[]
+  statusLogs         StatusLog[]
+  auditLogs          AuditLog[]
   courierAssignments    CourierAssignment[] // as courier
   trips                 Trip[] // as courier
   reviewedPaymentProofs PaymentProof[]      @relation("PaymentProofReviewer")
