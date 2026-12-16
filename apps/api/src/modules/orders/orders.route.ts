@@ -7,6 +7,8 @@ import {
   OrderResponseSchema,
   OrderStatusEnum,
   PaymentMethodEnum,
+  PaymentProofSummarySchema,
+  PaymentStatusSchema,
   dateToDayOfWeek,
   jakartaDateTimeToUtc,
   orderDayDateString,
@@ -18,6 +20,7 @@ import { requireAuth, requireRole, type AuthVariables } from '../../middleware/a
 import { db } from '../../lib/db';
 import { loadDeliveryConfig, quoteDelivery } from '../../lib/delivery';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
+import { serializePaymentProofSummary } from '../../lib/payment-service';
 import { loadScheduleSettings } from '../../lib/schedule-settings';
 
 export const OrderDayDetailResponseSchema = z.object({
@@ -39,12 +42,18 @@ export const OrderPaymentDetailResponseSchema = z.object({
   id: z.string(),
   orderId: z.string(),
   method: PaymentMethodEnum,
-  status: z.enum(['PENDING', 'PAID', 'EXPIRED', 'FAILED', 'PARTIALLY_REFUNDED', 'REFUNDED']),
+  status: PaymentStatusSchema,
   amount: z.number().int(),
+  uniqueCode: z.number().int().nullable(),
+  payableAmount: z.number().int(),
   providerRef: z.string().nullable(),
   expiredAt: z.string().nullable(),
   paidAt: z.string().nullable(),
   metadata: z.unknown(),
+  hasProof: z.boolean(),
+  proofImageUrl: z.string().nullable(),
+  rejectionReason: z.string().nullable(),
+  latestProof: PaymentProofSummarySchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -106,17 +115,40 @@ function serializeOrderDetail(order: {
   payment: {
     id: string;
     orderId: string;
-    method: 'QRIS' | 'VA';
-    status: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
+    method: 'QRIS' | 'VA' | 'BANK_TRANSFER';
+    status:
+      | 'PENDING'
+      | 'AWAITING_VERIFICATION'
+      | 'PAID'
+      | 'EXPIRED'
+      | 'FAILED'
+      | 'PARTIALLY_REFUNDED'
+      | 'REFUNDED';
     amount: number;
+    uniqueCode: number | null;
     providerRef: string | null;
     expiredAt: Date | null;
     paidAt: Date | null;
     metadata: unknown;
     createdAt: Date;
     updatedAt: Date;
+    paymentProofs: Array<{
+      id: string;
+      uploadedAt: Date;
+      reviewStatus: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+      rejectionReason: string | null;
+      reviewedById: string | null;
+      reviewedAt: Date | null;
+    }>;
   } | null;
 }) {
+  const latestProofRow = order.payment?.paymentProofs[0] ?? null;
+  const latestProof = latestProofRow ? serializePaymentProofSummary(latestProofRow) : null;
+  const rejectionReason =
+    latestProof && latestProof.reviewStatus === 'REJECTED'
+      ? latestProof.rejectionReason
+      : null;
+
   return {
     id: order.id,
     userId: order.userId,
@@ -149,10 +181,16 @@ function serializeOrderDetail(order: {
           method: order.payment.method,
           status: order.payment.status,
           amount: order.payment.amount,
+          uniqueCode: order.payment.uniqueCode,
+          payableAmount: order.payment.amount + (order.payment.uniqueCode ?? 0),
           providerRef: order.payment.providerRef,
           expiredAt: order.payment.expiredAt ? order.payment.expiredAt.toISOString() : null,
           paidAt: order.payment.paidAt ? order.payment.paidAt.toISOString() : null,
           metadata: order.payment.metadata,
+          hasProof: latestProof !== null,
+          proofImageUrl: latestProof ? `/api/v1/orders/${order.id}/payment/proof` : null,
+          rejectionReason,
+          latestProof,
           createdAt: order.payment.createdAt.toISOString(),
           updatedAt: order.payment.updatedAt.toISOString(),
         }
@@ -575,7 +613,14 @@ app.openapi(listOrdersRoute, async (c) => {
     orderBy: { createdAt: 'desc' },
     include: {
       orderDays: { orderBy: { dayOfWeek: 'asc' } },
-      payment: true,
+      payment: {
+        include: {
+          paymentProofs: {
+            orderBy: [{ uploadedAt: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+          },
+        },
+      },
     },
   });
   return c.json(orders.map(serializeOrderDetail), 200);
@@ -615,7 +660,14 @@ app.openapi(getOrderRoute, async (c) => {
     where: { id, userId },
     include: {
       orderDays: { orderBy: { dayOfWeek: 'asc' } },
-      payment: true,
+      payment: {
+        include: {
+          paymentProofs: {
+            orderBy: [{ uploadedAt: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+          },
+        },
+      },
     },
   });
   if (!order) {
@@ -767,7 +819,12 @@ app.openapi(cancelUnpaidOrderRoute, async (c) => {
       data: { status: 'CANCELLED' },
     });
 
-    if (existing.payment && existing.payment.status === 'PENDING') {
+    if (
+      existing.payment &&
+      (existing.payment.status === 'PENDING' ||
+        existing.payment.status === 'AWAITING_VERIFICATION')
+    ) {
+      const prevPayStatus = existing.payment.status;
       await tx.payment.update({
         where: { id: existing.payment.id },
         data: { status: 'EXPIRED' },
@@ -777,7 +834,7 @@ app.openapi(cancelUnpaidOrderRoute, async (c) => {
           userId,
           entityType: 'Payment',
           entityId: existing.payment.id,
-          oldStatus: 'PENDING',
+          oldStatus: prevPayStatus,
           newStatus: 'EXPIRED',
         },
       });
@@ -797,7 +854,14 @@ app.openapi(cancelUnpaidOrderRoute, async (c) => {
       where: { id: existing.id },
       include: {
         orderDays: { orderBy: { dayOfWeek: 'asc' } },
-        payment: true,
+        payment: {
+          include: {
+            paymentProofs: {
+              orderBy: [{ uploadedAt: 'desc' }, { createdAt: 'desc' }],
+              take: 1,
+            },
+          },
+        },
       },
     });
   });

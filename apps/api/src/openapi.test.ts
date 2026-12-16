@@ -18,6 +18,7 @@ import {
   CourierDeliveriesResponseSchema,
   OrderResponseSchema,
   PackageResponseSchema,
+  PaymentInstructionResponseSchema,
   PayResponseSchema,
   RefundResponseSchema,
   StopPatchResponseSchema,
@@ -234,12 +235,15 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/admin/menus/{id}/photo': ['post'],
       '/api/v1/admin/settings': ['get', 'patch'],
       '/api/v1/admin/settings/delivery-quote': ['post'],
+      '/api/v1/admin/settings/qris': ['get', 'post'],
       '/api/v1/admin/assignments': ['get'],
       '/api/v1/admin/assignments/generate': ['post'],
       '/api/v1/admin/assignments/{id}': ['patch'],
       '/api/v1/admin/refunds': ['get', 'patch'],
       '/api/v1/admin/overview': ['get'],
       '/api/v1/admin/orders': ['get'],
+      '/api/v1/admin/orders/{id}/payment/confirm': ['post'],
+      '/api/v1/admin/orders/{id}/payment/reject': ['post'],
       '/api/v1/admin/users': ['get', 'post'],
       '/api/v1/admin/users/{id}': ['patch'],
       '/api/v1/admin/audit-logs': ['get'],
@@ -249,6 +253,9 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/orders/{id}/cancel': ['post'],
       '/api/v1/orders/{id}/days/{dayId}/note': ['put'],
       '/api/v1/orders/{id}/pay': ['post'],
+      '/api/v1/orders/{id}/payment': ['get'],
+      '/api/v1/orders/{id}/payment/qris': ['get'],
+      '/api/v1/orders/{id}/payment/proof': ['get', 'post'],
       '/api/v1/orders/{id}/invoice': ['get'],
       '/api/v1/invoices/{id}/download': ['get'],
       '/api/v1/orders/{id}/days/{dayId}/cancel': ['post'],
@@ -275,7 +282,27 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(65);
+    expect(operationCount).toBe(73);
+
+    const paymentProofGetOp = doc.paths['/api/v1/orders/{id}/payment/proof']?.get;
+    expect(paymentProofGetOp?.responses?.['200']?.content?.['image/jpeg']?.schema).toEqual({
+      type: 'string',
+      format: 'binary',
+    });
+
+    const paymentProofPostSchema =
+      doc.paths['/api/v1/orders/{id}/payment/proof']?.post?.responses?.['200']?.content?.[
+        'application/json'
+      ]?.schema;
+    const proofProps =
+      paymentProofPostSchema &&
+      typeof paymentProofPostSchema === 'object' &&
+      'properties' in paymentProofPostSchema &&
+      typeof paymentProofPostSchema.properties === 'object' &&
+      paymentProofPostSchema.properties !== null
+        ? paymentProofPostSchema.properties
+        : {};
+    expect('filePath' in proofProps).toBe(false);
 
     const proofOp = doc.paths['/api/v1/courier/stops/{id}/proof']?.get;
     expect(proofOp?.responses?.['200']?.content?.['image/jpeg']?.schema).toEqual({
@@ -522,6 +549,13 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
     const parsedPayQris = PayResponseSchema.safeParse(payQris.json);
     expect(parsedPayQris.success).toBe(true);
 
+    // GET /orders/:id/payment
+    const getOrderPayment = await rawRequest('GET', `/api/v1/orders/${orderIdForQris}/payment`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(getOrderPayment.status).toBe(200);
+    expect(PaymentInstructionResponseSchema.safeParse(getOrderPayment.json).success).toBe(true);
+
     // GET /orders/:id dengan payment
     const getOrderWithPay = await rawRequest('GET', `/api/v1/orders/${orderIdForQris}`, {
       headers: { Authorization: `Bearer ${userToken}` },
@@ -713,6 +747,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       { method: 'PATCH', path: '/api/v1/admin/refunds', token: adminToken },
       { method: 'POST', path: '/api/v1/admin/users', token: adminToken },
       { method: 'PATCH', path: '/api/v1/admin/users/dummy-id', token: adminToken },
+      { method: 'POST', path: '/api/v1/admin/orders/dummy-id/payment/reject', token: adminToken },
       { method: 'PUT', path: '/api/v1/me/address', token: userToken },
       { method: 'POST', path: '/api/v1/orders', token: userToken },
       { method: 'POST', path: `/api/v1/orders/${orderIdForVa}/pay`, token: userToken },

@@ -4,16 +4,13 @@ import { z } from 'zod';
 import { RoleEnum } from './auth';
 import { OrderDayStatusEnum, OrderStatusEnum } from './orders';
 import { MealSlotSchema } from './packages';
-import { PaymentMethodEnum } from './payments';
+import {
+  PaymentMethodEnum,
+  PaymentProofSummarySchema,
+  PaymentStatusSchema,
+} from './payments';
 
-export const PaymentStatusSchema = z.enum([
-  'PENDING',
-  'PAID',
-  'EXPIRED',
-  'FAILED',
-  'PARTIALLY_REFUNDED',
-  'REFUNDED',
-]);
+export { PaymentStatusSchema };
 
 // ---- A-09: Ringkasan Dashboard & Laporan Operasional (GET /admin/overview) ----
 export const AdminOverviewQuerySchema = z.object({
@@ -70,6 +67,7 @@ export type AdminOverviewResponse = z.infer<typeof AdminOverviewResponseSchema>;
 // ---- A-04: Daftar Semua Pesanan (GET /admin/orders) ----
 export const AdminOrdersQuerySchema = z.object({
   status: OrderStatusEnum.optional(),
+  paymentStatus: PaymentStatusSchema.optional(),
   weekStart: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Format tanggal minggu harus YYYY-MM-DD' })
@@ -125,9 +123,14 @@ export const AdminOrderItemSchema = z.object({
       method: PaymentMethodEnum,
       status: PaymentStatusSchema,
       amount: z.number().int().nonnegative(),
+      uniqueCode: z.number().int().nullable(),
+      payableAmount: z.number().int().nonnegative(),
       providerRef: z.string().nullable(),
       paidAt: z.string().nullable(),
       expiredAt: z.string().nullable(),
+      hasProof: z.boolean(),
+      proofImageUrl: z.string().nullable(),
+      latestProof: PaymentProofSummarySchema.nullable(),
     })
     .nullable(),
   invoice: z

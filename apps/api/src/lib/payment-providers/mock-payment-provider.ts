@@ -100,6 +100,10 @@ export class MockPaymentProvider {
     return { providerRef, vaNumber, expiredAt: expiresAt };
   }
 
+  async createBankTransfer(): Promise<{ providerRef: string; expiredAt: Date }> {
+    throw new Error('METHOD_NOT_SUPPORTED');
+  }
+
   async getStatus(providerRef: string): Promise<{
     status: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED';
     paidAt?: Date;

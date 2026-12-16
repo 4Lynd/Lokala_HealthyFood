@@ -19,6 +19,7 @@ import {
 } from '@lokala/shared';
 import { hashPassword } from '../../lib/auth';
 import { db } from '../../lib/db';
+import { maskAccountNumber, serializePaymentProofSummary } from '../../lib/payment-service';
 
 const SURAKARTA_CENTER_LAT = -7.5666;
 const SURAKARTA_CENTER_LNG = 110.8282;
@@ -295,6 +296,7 @@ export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrd
   const orders = await db.order.findMany({
     where: {
       ...(query.status ? { status: query.status } : {}),
+      ...(query.paymentStatus ? { payment: { status: query.paymentStatus } } : {}),
       ...(query.courierId
         ? {
             courierAssignments: {
@@ -314,7 +316,14 @@ export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrd
       weeklyPackage: {
         select: { name: true },
       },
-      payment: true,
+      payment: {
+        include: {
+          paymentProofs: {
+            orderBy: [{ uploadedAt: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+          },
+        },
+      },
       invoice: true,
       orderDays: {
         orderBy: [{ dayOfWeek: 'asc' }, { mealSlot: 'asc' }],
@@ -404,15 +413,26 @@ export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrd
       updatedAt: order.updatedAt.toISOString(),
       customerAddress,
       payment: order.payment
-        ? {
-            id: order.payment.id,
-            method: order.payment.method,
-            status: order.payment.status,
-            amount: order.payment.amount,
-            providerRef: order.payment.providerRef,
-            paidAt: order.payment.paidAt ? order.payment.paidAt.toISOString() : null,
-            expiredAt: order.payment.expiredAt ? order.payment.expiredAt.toISOString() : null,
-          }
+        ? (() => {
+            const latestProofRow = order.payment.paymentProofs[0] ?? null;
+            const latestProof = latestProofRow
+              ? serializePaymentProofSummary(latestProofRow)
+              : null;
+            return {
+              id: order.payment.id,
+              method: order.payment.method,
+              status: order.payment.status,
+              amount: order.payment.amount,
+              uniqueCode: order.payment.uniqueCode,
+              payableAmount: order.payment.amount + (order.payment.uniqueCode ?? 0),
+              providerRef: order.payment.providerRef,
+              paidAt: order.payment.paidAt ? order.payment.paidAt.toISOString() : null,
+              expiredAt: order.payment.expiredAt ? order.payment.expiredAt.toISOString() : null,
+              hasProof: latestProof !== null,
+              proofImageUrl: latestProof ? `/api/v1/orders/${order.id}/payment/proof` : null,
+              latestProof,
+            };
+          })()
         : null,
       invoice: order.invoice
         ? {
@@ -601,6 +621,8 @@ const SENSITIVE_AUDIT_KEYS = new Set([
   'tokenHash',
   'refreshToken',
   'accessToken',
+  'filePath',
+  'fileName',
 ]);
 
 function scrubSensitiveJson(value: unknown): unknown {
@@ -614,6 +636,10 @@ function scrubSensitiveJson(value: unknown): unknown {
     const cleaned: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       if (SENSITIVE_AUDIT_KEYS.has(k)) {
+        continue;
+      }
+      if (k === 'accountNumber' && typeof v === 'string') {
+        cleaned[k] = maskAccountNumber(v);
         continue;
       }
       cleaned[k] = scrubSensitiveJson(v);

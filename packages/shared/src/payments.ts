@@ -5,26 +5,135 @@
 // Semua nilai nominal = integer rupiah; waktu disimpan UTC.
 import { z } from 'zod';
 
-export const PaymentMethodEnum = z.enum(['QRIS', 'VA']);
+export const PaymentMethodEnum = z.enum(['QRIS', 'VA', 'BANK_TRANSFER']);
+
+export const PaymentStatusSchema = z.enum([
+  'PENDING',
+  'AWAITING_VERIFICATION',
+  'PAID',
+  'EXPIRED',
+  'FAILED',
+  'PARTIALLY_REFUNDED',
+  'REFUNDED',
+]);
+
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+export const PaymentProofStatusSchema = z.enum([
+  'PENDING_REVIEW',
+  'APPROVED',
+  'REJECTED',
+]);
+
+export type PaymentProofStatus = z.infer<typeof PaymentProofStatusSchema>;
+
+export const BankTransferDestinationSchema = z.object({
+  bankName: z.string(),
+  accountNumber: z.string(),
+  accountHolderName: z.string(),
+});
+
+export type BankTransferDestination = z.infer<typeof BankTransferDestinationSchema>;
+
+export const PaymentProofSummarySchema = z.object({
+  id: z.string(),
+  uploadedAt: z.string().datetime(),
+  reviewStatus: PaymentProofStatusSchema,
+  rejectionReason: z.string().nullable(),
+  reviewedById: z.string().nullable(),
+  reviewedAt: z.string().datetime().nullable(),
+});
+
+export type PaymentProofSummary = z.infer<typeof PaymentProofSummarySchema>;
 
 export const PayRequestSchema = z.object({
   method: PaymentMethodEnum,
-  // VA opsional: nama bank (mis. 'bca', 'bni', 'mandiri'). Wajib jika method VA.
+  // VA opsional: nama bank (mis. 'bca', 'bni', 'mandiri'). Wajib jika method VA di mode mock.
   bank: z.string().min(1, { message: 'Bank wajib diisi untuk VA' }).optional().nullable(),
 });
 
 export const PayResponseSchema = z.object({
   paymentId: z.string(),
   method: PaymentMethodEnum,
+  status: PaymentStatusSchema,
   amount: z.number().int().positive(),
+  uniqueCode: z.number().int().min(100).max(999).nullable(),
+  payableAmount: z.number().int().positive(),
   providerRef: z.string(),
   qrString: z.string().nullable(),
   vaNumber: z.string().nullable(),
+  qrisImageUrl: z.string().nullable(),
+  bankTransfer: BankTransferDestinationSchema.nullable(),
   expiredAt: z.string().datetime(),
 });
 
 export type PayRequestInput = z.infer<typeof PayRequestSchema>;
 export type PayResponse = z.infer<typeof PayResponseSchema>;
+
+export const PaymentInstructionResponseSchema = z.object({
+  paymentId: z.string(),
+  orderId: z.string(),
+  method: PaymentMethodEnum,
+  status: PaymentStatusSchema,
+  amount: z.number().int().positive(),
+  uniqueCode: z.number().int().min(100).max(999).nullable(),
+  payableAmount: z.number().int().positive(),
+  providerRef: z.string().nullable(),
+  qrString: z.string().nullable(),
+  vaNumber: z.string().nullable(),
+  qrisImageUrl: z.string().nullable(),
+  bankTransfer: BankTransferDestinationSchema.nullable(),
+  expiredAt: z.string().datetime().nullable(),
+  paidAt: z.string().datetime().nullable(),
+  hasProof: z.boolean(),
+  proofImageUrl: z.string().nullable(),
+  rejectionReason: z.string().nullable(),
+  latestProof: PaymentProofSummarySchema.nullable(),
+});
+
+export type PaymentInstructionResponse = z.infer<typeof PaymentInstructionResponseSchema>;
+
+export const PaymentProofUploadResponseSchema = z.object({
+  paymentId: z.string(),
+  orderId: z.string(),
+  status: PaymentStatusSchema,
+  proofId: z.string(),
+  uploadedAt: z.string().datetime(),
+  reviewStatus: PaymentProofStatusSchema,
+});
+
+export type PaymentProofUploadResponse = z.infer<typeof PaymentProofUploadResponseSchema>;
+
+export const AdminPaymentConfirmResponseSchema = z.object({
+  orderId: z.string(),
+  paymentId: z.string(),
+  orderStatus: z.literal('PAID'),
+  paymentStatus: z.literal('PAID'),
+  invoiceNo: z.string(),
+  paidAt: z.string().datetime(),
+});
+
+export type AdminPaymentConfirmResponse = z.infer<typeof AdminPaymentConfirmResponseSchema>;
+
+export const AdminPaymentRejectBodySchema = z.object({
+  reason: z
+    .string({ required_error: 'Alasan penolakan wajib diisi' })
+    .trim()
+    .min(1, { message: 'Alasan penolakan wajib diisi' })
+    .max(500, { message: 'Alasan penolakan maksimal 500 karakter' }),
+});
+
+export type AdminPaymentRejectBody = z.infer<typeof AdminPaymentRejectBodySchema>;
+
+export const AdminPaymentRejectResponseSchema = z.object({
+  orderId: z.string(),
+  paymentId: z.string(),
+  paymentStatus: z.literal('PENDING'),
+  rejectionReason: z.string(),
+  expiredAt: z.string().datetime(),
+});
+
+export type AdminPaymentRejectResponse = z.infer<typeof AdminPaymentRejectResponseSchema>;
 
 export const InvoiceResponseSchema = z.object({
   id: z.string(),

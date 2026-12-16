@@ -12,11 +12,10 @@ import { db } from '../../lib/db';
 import { getPaymentProvider } from '../../lib/payment-provider';
 import {
   markPaidAndIssueInvoice,
-  attachInvoicePdf,
+  generateAndAttachOrderInvoicePdf,
   isPrismaUniqueConstraintError,
   toInputJsonValue,
 } from '../../lib/payment-service';
-import { generateInvoicePdf, makeSignedUrl } from './invoice';
 
 const app = new Hono();
 
@@ -59,6 +58,17 @@ app.post(
   '/webhooks/payment',
   async (c) => {
     const provider = getPaymentProvider();
+    if (provider.name === 'manual') {
+      return c.json(
+        {
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Endpoint webhook tidak tersedia pada mode pembayaran manual',
+          },
+        },
+        404,
+      );
+    }
     const signature = c.req.header('x-signature') ?? null;
     const rawBody = await parseRawBody(c);
 
@@ -165,41 +175,10 @@ app.post(
 
     // Langkah 6: PDF di luar transaksi (P-11).
     if (!result.alreadyPaid && result.invoice) {
-      const payment = await db.payment.findUnique({
-        where: { id: order.payment.id },
-        select: { method: true, paidAt: true },
-      });
-      const orderDays = await db.orderDay.findMany({
-        where: { orderId: order.id },
-        orderBy: { dayOfWeek: 'asc' },
-      });
-      const items: Array<{ label: string; amount: number }> = orderDays.map((od) => ({
-        label: `Hari ${od.dayOfWeek} ${od.mealSlot}${od.quantity > 1 ? ` x ${od.quantity}` : ''}`,
-        amount: od.dayPrice * od.quantity,
-      }));
-      // Ongkir ditagihkan per sesi (OrderDay) dan sudah termasuk di amount nota,
-      // jadi tampilkan sebagai satu baris agar jumlah item = amount.
-      const deliveryTotal = orderDays.reduce((sum, od) => sum + od.deliveryFee, 0);
-      if (deliveryTotal > 0) {
-        items.push({ label: 'Ongkir', amount: deliveryTotal });
-      }
-      await generateInvoicePdf({
-        invoiceId: result.invoice.id,
-        invoiceNo: result.invoice.invoiceNo,
-        issuedAt: result.invoice.issuedAt,
+      await generateAndAttachOrderInvoicePdf({
         orderId: order.id,
-        method: payment?.method ?? '-',
-        amount: result.invoice.amount,
-        paidAt: payment?.paidAt ?? null,
-        customerName: order.user?.email ?? order.userId,
-        customerAddress: '-',
-        items,
-      });
-      const { url: signedUrl } = makeSignedUrl(result.invoice.id);
-      await attachInvoicePdf({
-        invoiceId: result.invoice.id,
-        pdfPath: `storage/invoices/${result.invoice.id}.pdf`,
-        signedUrl,
+        paymentId: order.payment.id,
+        invoice: result.invoice,
       });
     }
 

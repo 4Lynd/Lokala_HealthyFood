@@ -4,9 +4,10 @@
 // Implementasi asli (Midtrans/Xendit) ditambahkan nanti sebagai adapter;
 // untuk development dan test pakai MockPaymentProvider.
 import { z } from 'zod';
+import { ManualPaymentProvider } from './payment-providers/manual-payment-provider';
 import { MockPaymentProvider } from './payment-providers/mock-payment-provider';
 
-export const PaymentProviderName = z.enum(['mock']);
+export const PaymentProviderName = z.enum(['mock', 'manual']);
 export type PaymentProviderName = z.infer<typeof PaymentProviderName>;
 
 export interface PaymentProviderResult {
@@ -52,6 +53,11 @@ export interface PaymentProvider {
     bank: string,
     expiresAt: Date,
   ): Promise<VirtualAccountResult>;
+  createBankTransfer(
+    orderId: string,
+    amount: number, // rupiah, integer
+    expiresAt: Date,
+  ): Promise<PaymentProviderResult>;
   getStatus(providerRef: string): Promise<GatewayStatus>;
   verifyWebhook(
     signature: string | null,
@@ -60,12 +66,16 @@ export interface PaymentProvider {
 }
 
 export function getPaymentProvider(): PaymentProvider {
-  const name = (process.env.PAYMENT_PROVIDER ?? 'mock') as PaymentProviderName;
-  if (name === 'mock') {
+  const raw = process.env.PAYMENT_PROVIDER ?? 'mock';
+  const parsed = PaymentProviderName.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`Payment provider tidak didukung: ${raw || '(tidak diatur)'}`);
+  }
+  if (parsed.data === 'mock') {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Mock payment provider tidak diizinkan di produksi');
     }
     return new MockPaymentProvider();
   }
-  throw new Error(`Payment provider tidak didukung: ${name ?? '(tidak diatur)'}`);
+  return new ManualPaymentProvider();
 }

@@ -2366,6 +2366,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/qris": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lihat gambar QRIS DANA Bisnis aktif (Admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File gambar QRIS DANA Bisnis */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Gambar QRIS belum diunggah */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Unggah gambar QRIS DANA Bisnis untuk pembayaran manual (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gambar QRIS DANA Bisnis berhasil diunggah */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            /** Format: date-time */
+                            uploadedAt: string | null;
+                            imageUrl: string | null;
+                        };
+                    };
+                };
+                /** @description File gambar QRIS tidak valid atau melebihi 5 MB */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/address": {
         parameters: {
             query?: never;
@@ -2597,14 +2744,30 @@ export interface paths {
                                 id: string;
                                 orderId: string;
                                 /** @enum {string} */
-                                method: "QRIS" | "VA";
+                                method: "QRIS" | "VA" | "BANK_TRANSFER";
                                 /** @enum {string} */
-                                status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                                status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
                                 amount: number;
+                                uniqueCode: number | null;
+                                payableAmount: number;
                                 providerRef: string | null;
                                 expiredAt: string | null;
                                 paidAt: string | null;
                                 metadata?: unknown;
+                                hasProof: boolean;
+                                proofImageUrl: string | null;
+                                rejectionReason: string | null;
+                                latestProof: {
+                                    id: string;
+                                    /** Format: date-time */
+                                    uploadedAt: string;
+                                    /** @enum {string} */
+                                    reviewStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+                                    rejectionReason: string | null;
+                                    reviewedById: string | null;
+                                    /** Format: date-time */
+                                    reviewedAt: string | null;
+                                } | null;
                                 createdAt: string;
                                 updatedAt: string;
                             } | null;
@@ -2853,14 +3016,30 @@ export interface paths {
                                 id: string;
                                 orderId: string;
                                 /** @enum {string} */
-                                method: "QRIS" | "VA";
+                                method: "QRIS" | "VA" | "BANK_TRANSFER";
                                 /** @enum {string} */
-                                status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                                status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
                                 amount: number;
+                                uniqueCode: number | null;
+                                payableAmount: number;
                                 providerRef: string | null;
                                 expiredAt: string | null;
                                 paidAt: string | null;
                                 metadata?: unknown;
+                                hasProof: boolean;
+                                proofImageUrl: string | null;
+                                rejectionReason: string | null;
+                                latestProof: {
+                                    id: string;
+                                    /** Format: date-time */
+                                    uploadedAt: string;
+                                    /** @enum {string} */
+                                    reviewStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+                                    rejectionReason: string | null;
+                                    reviewedById: string | null;
+                                    /** Format: date-time */
+                                    reviewedAt: string | null;
+                                } | null;
                                 createdAt: string;
                                 updatedAt: string;
                             } | null;
@@ -3082,14 +3261,30 @@ export interface paths {
                                 id: string;
                                 orderId: string;
                                 /** @enum {string} */
-                                method: "QRIS" | "VA";
+                                method: "QRIS" | "VA" | "BANK_TRANSFER";
                                 /** @enum {string} */
-                                status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                                status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
                                 amount: number;
+                                uniqueCode: number | null;
+                                payableAmount: number;
                                 providerRef: string | null;
                                 expiredAt: string | null;
                                 paidAt: string | null;
                                 metadata?: unknown;
+                                hasProof: boolean;
+                                proofImageUrl: string | null;
+                                rejectionReason: string | null;
+                                latestProof: {
+                                    id: string;
+                                    /** Format: date-time */
+                                    uploadedAt: string;
+                                    /** @enum {string} */
+                                    reviewStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+                                    rejectionReason: string | null;
+                                    reviewedById: string | null;
+                                    /** Format: date-time */
+                                    reviewedAt: string | null;
+                                } | null;
                                 createdAt: string;
                                 updatedAt: string;
                             } | null;
@@ -3169,7 +3364,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Buat pembayaran QRIS atau Virtual Account untuk pesanan */
+        /** Buat instruksi pembayaran untuk pesanan (QRIS / Transfer Bank / VA) */
         post: {
             parameters: {
                 query?: never;
@@ -3183,13 +3378,13 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        method: "QRIS" | "VA";
+                        method: "QRIS" | "VA" | "BANK_TRANSFER";
                         bank?: string | null;
                     };
                 };
             };
             responses: {
-                /** @description Pembayaran berhasil dibuat */
+                /** @description Instruksi pembayaran berhasil dibuat */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -3198,17 +3393,27 @@ export interface paths {
                         "application/json": {
                             paymentId: string;
                             /** @enum {string} */
-                            method: "QRIS" | "VA";
+                            method: "QRIS" | "VA" | "BANK_TRANSFER";
+                            /** @enum {string} */
+                            status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
                             amount: number;
+                            uniqueCode: number | null;
+                            payableAmount: number;
                             providerRef: string;
                             qrString: string | null;
                             vaNumber: string | null;
+                            qrisImageUrl: string | null;
+                            bankTransfer: {
+                                bankName: string;
+                                accountNumber: string;
+                                accountHolderName: string;
+                            } | null;
                             /** Format: date-time */
                             expiredAt: string;
                         };
                     };
                 };
-                /** @description Input tidak valid atau bank belum diisi untuk VA */
+                /** @description Input tidak valid atau metode pembayaran tidak sesuai mode */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3264,7 +3469,686 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Status pesanan tidak menunggu pembayaran atau pembayaran sudah ada */
+                /** @description Status pesanan tidak menunggu pembayaran, pembayaran sudah ada, atau tujuan bayar belum dikonfigurasi */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terjadi kesalahan pada server */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ambil instruksi pembayaran, kode unik, tujuan bayar, dan status bukti pesanan */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Instruksi dan status pembayaran pesanan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            paymentId: string;
+                            orderId: string;
+                            /** @enum {string} */
+                            method: "QRIS" | "VA" | "BANK_TRANSFER";
+                            /** @enum {string} */
+                            status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                            amount: number;
+                            uniqueCode: number | null;
+                            payableAmount: number;
+                            providerRef: string | null;
+                            qrString: string | null;
+                            vaNumber: string | null;
+                            qrisImageUrl: string | null;
+                            bankTransfer: {
+                                bankName: string;
+                                accountNumber: string;
+                                accountHolderName: string;
+                            } | null;
+                            /** Format: date-time */
+                            expiredAt: string | null;
+                            /** Format: date-time */
+                            paidAt: string | null;
+                            hasProof: boolean;
+                            proofImageUrl: string | null;
+                            rejectionReason: string | null;
+                            latestProof: {
+                                id: string;
+                                /** Format: date-time */
+                                uploadedAt: string;
+                                /** @enum {string} */
+                                reviewStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+                                rejectionReason: string | null;
+                                reviewedById: string | null;
+                                /** Format: date-time */
+                                reviewedAt: string | null;
+                            } | null;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan atau pembayaran tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/payment/qris": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh gambar QRIS DANA Bisnis untuk pesanan yang sedang menunggu pembayaran */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File gambar QRIS DANA Bisnis */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan atau gambar QRIS tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak lagi menunggu pembayaran */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{id}/payment/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lihat gambar bukti pembayaran pesanan (hanya Admin dan pemilik pesanan) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File gambar bukti pembayaran */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan atau bukti pembayaran tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Unggah bukti pembayaran (JPEG/PNG/WebP, maks 5 MB) untuk pesanan milik user */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Bukti pembayaran berhasil diunggah dan menunggu verifikasi admin */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            paymentId: string;
+                            orderId: string;
+                            /** @enum {string} */
+                            status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                            proofId: string;
+                            /** Format: date-time */
+                            uploadedAt: string;
+                            /** @enum {string} */
+                            reviewStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+                        };
+                    };
+                };
+                /** @description File bukti tidak ada, format tidak didukung, atau melebihi 5 MB */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan/pembayaran tidak menerima unggahan bukti baru atau sudah kedaluwarsa */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terlalu banyak percobaan unggah bukti */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terjadi kesalahan pada server */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{id}/payment/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Konfirmasi pembayaran manual menunggu verifikasi dan terbitkan nota PDF (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pembayaran berhasil dikonfirmasi lunas dan nota diterbitkan */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            orderId: string;
+                            paymentId: string;
+                            /** @enum {string} */
+                            orderStatus: "PAID";
+                            /** @enum {string} */
+                            paymentStatus: "PAID";
+                            invoiceNo: string;
+                            /** Format: date-time */
+                            paidAt: string;
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan sudah dibatalkan/kedaluwarsa atau pembayaran tidak menunggu verifikasi */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Terjadi kesalahan pada server */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{id}/payment/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tolak bukti pembayaran manual dengan alasan wajib dan perpanjang waktu 2 jam (Admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Bukti pembayaran ditolak dan waktu unggah ulang diperpanjang 2 jam */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            orderId: string;
+                            paymentId: string;
+                            /** @enum {string} */
+                            paymentStatus: "PENDING";
+                            rejectionReason: string;
+                            /** Format: date-time */
+                            expiredAt: string;
+                        };
+                    };
+                };
+                /** @description Alasan penolakan tidak valid atau kosong */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Pesanan tidak aktif atau pembayaran tidak menunggu verifikasi */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5397,6 +6281,7 @@ export interface paths {
             parameters: {
                 query?: {
                     status?: "DRAFT" | "PENDING_PAYMENT" | "PAID" | "EXPIRED" | "CANCELLED";
+                    paymentStatus?: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
                     weekStart?: string;
                     courierId?: string;
                     search?: string;
@@ -5440,13 +6325,28 @@ export interface paths {
                             payment: {
                                 id: string;
                                 /** @enum {string} */
-                                method: "QRIS" | "VA";
+                                method: "QRIS" | "VA" | "BANK_TRANSFER";
                                 /** @enum {string} */
-                                status: "PENDING" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+                                status: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "EXPIRED" | "FAILED" | "PARTIALLY_REFUNDED" | "REFUNDED";
                                 amount: number;
+                                uniqueCode: number | null;
+                                payableAmount: number;
                                 providerRef: string | null;
                                 paidAt: string | null;
                                 expiredAt: string | null;
+                                hasProof: boolean;
+                                proofImageUrl: string | null;
+                                latestProof: {
+                                    id: string;
+                                    /** Format: date-time */
+                                    uploadedAt: string;
+                                    /** @enum {string} */
+                                    reviewStatus: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+                                    rejectionReason: string | null;
+                                    reviewedById: string | null;
+                                    /** Format: date-time */
+                                    reviewedAt: string | null;
+                                } | null;
                             } | null;
                             invoice: {
                                 id: string;

@@ -44,6 +44,7 @@ enum OrderDayStatus {
 
 enum PaymentStatus {
   PENDING
+  AWAITING_VERIFICATION
   PAID
   EXPIRED
   FAILED
@@ -54,6 +55,13 @@ enum PaymentStatus {
 enum PaymentMethod {
   QRIS
   VA
+  BANK_TRANSFER
+}
+
+enum PaymentProofStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
 }
 
 enum RefundStatus {
@@ -102,17 +110,18 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  addresses          Address[]
-  orders             Order[]
-  refundsAsUser      Refund[]            @relation("RefundUser")
-  refundsAsAdmin     Refund[]            @relation("RefundAdmin")
-  orderNotes         OrderNote[]
-  refreshTokens      RefreshToken[]
-  pushTokens         PushToken[]
-  statusLogs         StatusLog[]
-  auditLogs          AuditLog[]
-  courierAssignments CourierAssignment[] // as courier
-  trips              Trip[] // as courier
+  addresses             Address[]
+  orders                Order[]
+  refundsAsUser         Refund[]            @relation("RefundUser")
+  refundsAsAdmin        Refund[]            @relation("RefundAdmin")
+  orderNotes            OrderNote[]
+  refreshTokens         RefreshToken[]
+  pushTokens            PushToken[]
+  statusLogs            StatusLog[]
+  auditLogs             AuditLog[]
+  courierAssignments    CourierAssignment[] // as courier
+  trips                 Trip[] // as courier
+  reviewedPaymentProofs PaymentProof[]      @relation("PaymentProofReviewer")
 
   @@index([role], map: "user_role_idx")
   @@map("users")
@@ -289,7 +298,8 @@ model Payment {
   method      PaymentMethod
   status      PaymentStatus @default(PENDING)
   amount      Int // rupiah, total dihitung server
-  providerRef String? // reference dari gateway
+  uniqueCode  Int? // kode unik 3 digit (100-999) untuk pembayaran manual
+  providerRef String? // reference dari gateway / provider manual
   expiredAt   DateTime?
   paidAt      DateTime?
   metadata    Json? // metadata gateway (tidak menyimpan data kartu/rekening pembeli)
@@ -298,12 +308,35 @@ model Payment {
 
   order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   paymentEvents PaymentEvent[]
+  paymentProofs PaymentProof[]
   invoice       Invoice?
 
   @@unique([providerRef], map: "payment_provider_ref_key")
   @@index([orderId], map: "payment_order_id_idx")
   @@index([status], map: "payment_status_idx")
+  @@index([status, uniqueCode], map: "payment_status_unique_code_idx")
   @@map("payments")
+}
+
+model PaymentProof {
+  id              String             @id @default(cuid())
+  paymentId       String
+  filePath        String // nama file acak di storage/payment-proofs/ (tidak pernah dikirim ke klien)
+  uploadedAt      DateTime           @default(now())
+  reviewStatus    PaymentProofStatus @default(PENDING_REVIEW)
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  payment    Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation("PaymentProofReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([paymentId], map: "payment_proof_payment_id_idx")
+  @@index([reviewedById], map: "payment_proof_reviewed_by_id_idx")
+  @@index([reviewStatus], map: "payment_proof_review_status_idx")
+  @@map("payment_proofs")
 }
 
 model PaymentEvent {

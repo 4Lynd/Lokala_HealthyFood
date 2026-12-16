@@ -16,6 +16,10 @@ import {
   MEAL_SLOT_WINDOWS_KEY,
   ORDER_CUTOFF_HOURS_DEFAULT,
   ORDER_CUTOFF_HOURS_KEY,
+  PAYMENT_BANK_ACCOUNT_KEY,
+  PAYMENT_QRIS_IMAGE_KEY,
+  PaymentBankAccountSettingSchema,
+  PaymentQrisSettingResponseSchema,
   SETTING_VALUE_SCHEMAS,
   SettingsPatchSchema,
   ZONE_SECTOR_COUNT_DEFAULT,
@@ -25,6 +29,13 @@ import { db } from '../../lib/db';
 import { loadDeliveryConfig, quoteDelivery } from '../../lib/delivery';
 import { geocodingProvider } from '../../lib/geocoding';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
+import {
+  deletePaymentQrisFile,
+  readPaymentQrisFile,
+  savePaymentQrisFile,
+  validatePaymentImageFile,
+} from '../../lib/payment-proof-storage';
+import { maskAccountNumber, StoredQrisSettingValueSchema } from '../../lib/payment-service';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 
 export const AdminSettingsMapResponseSchema = z.record(z.string(), z.unknown());
@@ -69,6 +80,36 @@ function toPrismaJsonValue(
   return nested === null ? Prisma.JsonNull : nested;
 }
 
+function sanitizeSettingForAuditLog(key: string, raw: unknown): unknown {
+  if (key === PAYMENT_BANK_ACCOUNT_KEY) {
+    const parsed = PaymentBankAccountSettingSchema.safeParse(raw);
+    if (parsed.success && parsed.data !== null) {
+      return {
+        bankName: parsed.data.bankName,
+        accountNumber: maskAccountNumber(parsed.data.accountNumber),
+        accountHolderName: parsed.data.accountHolderName,
+      };
+    }
+  }
+  return raw;
+}
+
+function presentQrisSetting(raw: unknown) {
+  const parsed = StoredQrisSettingValueSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      configured: false,
+      uploadedAt: null,
+      imageUrl: null,
+    };
+  }
+  return {
+    configured: true,
+    uploadedAt: parsed.data.uploadedAt,
+    imageUrl: '/api/v1/admin/settings/qris',
+  };
+}
+
 // Validasi seluruh body PATCH sebelum transaksi dimulai, supaya nilai salah
 // dibalas 400 VALIDATION_ERROR (bukan 500 dari dalam transaksi).
 function validateSettingsBody(
@@ -76,6 +117,12 @@ function validateSettingsBody(
 ): { ok: true; entries: Array<{ key: string; value: unknown }> } | { ok: false; message: string } {
   const entries: Array<{ key: string; value: unknown }> = [];
   for (const [key, value] of Object.entries(body)) {
+    if (key === PAYMENT_QRIS_IMAGE_KEY) {
+      return {
+        ok: false,
+        message: `${PAYMENT_QRIS_IMAGE_KEY}: Gunakan endpoint unggah gambar QRIS untuk memperbarui gambar QRIS`,
+      };
+    }
     const knownSchema = SETTING_VALUE_SCHEMAS[key];
     if (knownSchema) {
       const parsed = knownSchema.safeParse(value);
@@ -153,6 +200,10 @@ app.openapi(getAdminSettingsRoute, async (c) => {
   if (result[ZONE_SECTOR_COUNT_KEY] !== 4 && result[ZONE_SECTOR_COUNT_KEY] !== 8) {
     result[ZONE_SECTOR_COUNT_KEY] = ZONE_SECTOR_COUNT_DEFAULT;
   }
+  const parsedBank = PaymentBankAccountSettingSchema.safeParse(result[PAYMENT_BANK_ACCOUNT_KEY]);
+  result[PAYMENT_BANK_ACCOUNT_KEY] = parsedBank.success ? parsedBank.data : null;
+  // Jangan pernah mengirimkan nama file / path disk gambar QRIS ke klien.
+  result[PAYMENT_QRIS_IMAGE_KEY] = presentQrisSetting(result[PAYMENT_QRIS_IMAGE_KEY]);
   return c.json(result, 200);
 });
 
@@ -218,9 +269,12 @@ app.openapi(patchAdminSettingsRoute, async (c) => {
         create: { key, value: jsonValue, description: null, updatedBy: userId },
       });
 
+      const safeOld = sanitizeSettingForAuditLog(key, oldValue);
+      const safeNew = sanitizeSettingForAuditLog(key, value);
+
       const auditOld =
-        oldValue === undefined || oldValue === null ? undefined : toPrismaJsonValue(oldValue);
-      const auditNew = value === null ? undefined : jsonValue;
+        safeOld === undefined || safeOld === null ? undefined : toPrismaJsonValue(safeOld);
+      const auditNew = safeNew === null ? undefined : toPrismaJsonValue(safeNew);
 
       await tx.auditLog.create({
         data: {
@@ -344,6 +398,145 @@ app.openapi(postDeliveryQuoteRoute, async (c) => {
   });
 
   return c.json(payload, 200);
+});
+
+const uploadQrisSettingRoute = createRoute({
+  method: 'post',
+  path: '/admin/settings/qris',
+  tags: ['Settings'],
+  summary: 'Unggah gambar QRIS DANA Bisnis untuk pembayaran manual (Admin)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  responses: {
+    200: {
+      description: 'Gambar QRIS DANA Bisnis berhasil diunggah',
+      content: {
+        'application/json': {
+          schema: PaymentQrisSettingResponseSchema,
+        },
+      },
+    },
+    400: jsonErrorResponse('File gambar QRIS tidak valid atau melebihi 5 MB'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+  },
+});
+
+app.openapi(uploadQrisSettingRoute, async (c) => {
+  const { id: adminId } = c.get('user');
+  const formData = await c.req.formData().catch(() => null);
+  const rawEntry = formData?.get('qris') ?? formData?.get('photo');
+  if (!(rawEntry instanceof File)) {
+    return c.json(
+      {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Gambar QRIS wajib diunggah berupa file gambar',
+        },
+      },
+      400,
+    );
+  }
+
+  const validated = await validatePaymentImageFile(rawEntry, 'File gambar QRIS kosong');
+  if (!validated.ok) {
+    return c.json({ error: { code: 'VALIDATION_ERROR', message: validated.message } }, 400);
+  }
+
+  const fileName = await savePaymentQrisFile(validated.type, validated.bytes);
+  const uploadedAt = new Date().toISOString();
+  let previousFileName: string | null = null;
+
+  try {
+    await db.$transaction(async (tx) => {
+      const existing = await tx.setting.findUnique({
+        where: { key: PAYMENT_QRIS_IMAGE_KEY },
+      });
+      const prevParsed = StoredQrisSettingValueSchema.safeParse(existing?.value);
+      if (prevParsed.success) {
+        previousFileName = prevParsed.data.fileName;
+      }
+
+      const setting = await tx.setting.upsert({
+        where: { key: PAYMENT_QRIS_IMAGE_KEY },
+        update: {
+          value: { fileName, uploadedAt },
+          updatedBy: adminId,
+        },
+        create: {
+          key: PAYMENT_QRIS_IMAGE_KEY,
+          value: { fileName, uploadedAt },
+          description: 'Gambar QRIS DANA Bisnis untuk pembayaran manual',
+          updatedBy: adminId,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: adminId,
+          action: 'SETTINGS_UPLOAD_QRIS',
+          entityType: 'Setting',
+          entityId: setting.id,
+          oldValues: { configured: prevParsed.success },
+          newValues: { configured: true, uploadedAt },
+        },
+      });
+    });
+  } catch (err) {
+    await deletePaymentQrisFile(fileName);
+    throw err;
+  }
+
+  if (previousFileName) {
+    await deletePaymentQrisFile(previousFileName);
+  }
+
+  return c.json(
+    PaymentQrisSettingResponseSchema.parse({
+      configured: true,
+      uploadedAt,
+      imageUrl: '/api/v1/admin/settings/qris',
+    }),
+    200,
+  );
+});
+
+const getAdminQrisSettingRoute = createRoute({
+  method: 'get',
+  path: '/admin/settings/qris',
+  tags: ['Settings'],
+  summary: 'Lihat gambar QRIS DANA Bisnis aktif (Admin)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  responses: {
+    200: {
+      description: 'File gambar QRIS DANA Bisnis',
+      content: {
+        'image/jpeg': { schema: z.string().openapi({ format: 'binary' }) },
+        'image/png': { schema: z.string().openapi({ format: 'binary' }) },
+        'image/webp': { schema: z.string().openapi({ format: 'binary' }) },
+      },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Gambar QRIS belum diunggah'),
+  },
+});
+
+app.openapi(getAdminQrisSettingRoute, async (c) => {
+  const row = await db.setting.findUnique({ where: { key: PAYMENT_QRIS_IMAGE_KEY } });
+  const parsed = StoredQrisSettingValueSchema.safeParse(row?.value);
+  if (!parsed.success) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Gambar QRIS belum diunggah' } }, 404);
+  }
+  const file = await readPaymentQrisFile(parsed.data.fileName);
+  if (!file) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Gambar QRIS tidak ditemukan' } }, 404);
+  }
+  return c.body(new Uint8Array(file.bytes), 200, {
+    'Content-Type': file.type,
+    'Cache-Control': 'private, no-store',
+  });
 });
 
 export default app;

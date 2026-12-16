@@ -174,6 +174,41 @@ export const ZoneSectorCountSettingSchema = z.union([z.literal(4), z.literal(8)]
   errorMap: () => ({ message: 'Jumlah sektor zona harus 4 atau 8' }),
 });
 
+// ---- Pengaturan rekening bank tujuan & QRIS DANA Bisnis untuk pembayaran manual ----
+export const PAYMENT_BANK_ACCOUNT_KEY = 'payment_bank_account';
+export const PAYMENT_QRIS_IMAGE_KEY = 'payment_qris_image';
+
+export const PaymentBankAccountSettingSchema = z
+  .object({
+    bankName: z
+      .string({ invalid_type_error: 'Nama bank harus berupa teks' })
+      .trim()
+      .min(1, { message: 'Nama bank wajib diisi' })
+      .max(100, { message: 'Nama bank maksimal 100 karakter' }),
+    accountNumber: z
+      .string({ invalid_type_error: 'Nomor rekening harus berupa teks' })
+      .trim()
+      .regex(/^[0-9]{5,30}$/, {
+        message: 'Nomor rekening harus berupa 5 sampai 30 digit angka',
+      }),
+    accountHolderName: z
+      .string({ invalid_type_error: 'Nama pemilik rekening harus berupa teks' })
+      .trim()
+      .min(1, { message: 'Nama pemilik rekening wajib diisi' })
+      .max(150, { message: 'Nama pemilik rekening maksimal 150 karakter' }),
+  })
+  .nullable();
+
+export type PaymentBankAccountSetting = z.infer<typeof PaymentBankAccountSettingSchema>;
+
+export const PaymentQrisSettingResponseSchema = z.object({
+  configured: z.boolean(),
+  uploadedAt: z.string().datetime().nullable(),
+  imageUrl: z.string().nullable(),
+});
+
+export type PaymentQrisSettingResponse = z.infer<typeof PaymentQrisSettingResponseSchema>;
+
 /** Semua setting yang punya validasi khusus (dipakai PATCH /admin/settings). */
 export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodType<unknown>> = {
   ...DELIVERY_SETTING_VALUE_SCHEMAS,
@@ -183,6 +218,7 @@ export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodType<unknown>> = {
   [CANCELLATION_WINDOW_HOURS_KEY]: NonNegativeIntSettingSchema,
   [DEFAULT_COURIER_CAPACITY_KEY]: CourierCapacitySettingSchema,
   [ZONE_SECTOR_COUNT_KEY]: ZoneSectorCountSettingSchema,
+  [PAYMENT_BANK_ACCOUNT_KEY]: PaymentBankAccountSettingSchema,
 };
 
 // ---- Simulasi jarak garis lurus & ongkir otomatis dari dapur (POST /admin/settings/delivery-quote) ----
