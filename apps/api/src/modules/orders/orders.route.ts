@@ -433,11 +433,13 @@ app.openapi(createOrderRoute, async (c) => {
   }
 
   // Validasi hari/sesi yang dipilih ada di paket, dan hitung total dari SERVER (P-03).
+  // Pemesanan sebelum weekStart diizinkan (mis. order untuk minggu depan);
+  // yang ditolak hanya jika seluruh periode paket sudah berakhir atau cutoff sesi sudah lewat.
   const weekStart = new Date(pkg.weekStart);
   const weekEnd = new Date(pkg.weekEnd);
-  if (now < weekStart || now > weekEnd) {
+  if (now > weekEnd) {
     return c.json(
-      { error: { code: 'CONFLICT', message: 'Paket tidak berlaku untuk minggu ini' } },
+      { error: { code: 'CONFLICT', message: 'Periode paket sudah berakhir' } },
       409,
     );
   }

@@ -604,6 +604,73 @@ describe('Orders (M4)', () => {
         await db.weeklyPackage.delete({ where: { id: cutoffPkg.id } });
       }
     });
+
+    it('mengizinkan order sebelum weekStart (minggu depan) dan menolak setelah weekEnd (409)', async () => {
+      await putAuth(
+        '/api/v1/me/address',
+        {
+          label: 'Rumah B',
+          street: 'Jl. Test B No. 1',
+          city: 'Jakarta',
+          postalCode: '10110',
+        },
+        { Authorization: `Bearer ${userBAccessToken}` },
+      );
+
+      // Paket untuk Senin 21 Des - Sabtu 26 Des 2026 WIB.
+      const nextWeekPkg = await db.weeklyPackage.create({
+        data: {
+          name: 'orders-next-week-pkg',
+          price: 0,
+          isPublished: true,
+          weekStart: new Date('2026-12-20T17:00:00.000Z'),
+          weekEnd: new Date('2026-12-26T16:59:59.000Z'),
+          deliveryDays: 6,
+          packageDays: {
+            create: [{ dayOfWeek: 1, mealSlot: 'LUNCH', price: 35000, menuName: 'Senin Siang' }],
+          },
+        },
+      });
+
+      try {
+        vi.useFakeTimers({ toFake: ['Date'] });
+
+        // Order dilakukan Kamis 17 Des 2026 (beberapa hari sebelum weekStart 21 Des 2026) -> 201.
+        vi.setSystemTime(new Date('2026-12-17T10:00:00+07:00'));
+        const loginEarly = await postAuth(
+          '/api/v1/login',
+          { email: USER_B_EMAIL, password: TEST_PASSWORD },
+          { 'x-rate-limit-key': 'orders-next-week-1' },
+        );
+        const tokenEarly = (loginEarly.body as { accessToken: string }).accessToken;
+        const earlyRes = await postAuth(
+          '/api/v1/orders',
+          { weeklyPackageId: nextWeekPkg.id, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
+          { Authorization: `Bearer ${tokenEarly}` },
+        );
+        expect(earlyRes.status).toBe(201);
+
+        // Order setelah weekEnd berakhir (27 Des 2026 WIB) -> 409 CONFLICT.
+        vi.setSystemTime(new Date('2026-12-27T00:01:00+07:00'));
+        const loginExpired = await postAuth(
+          '/api/v1/login',
+          { email: USER_B_EMAIL, password: TEST_PASSWORD },
+          { 'x-rate-limit-key': 'orders-next-week-2' },
+        );
+        const tokenExpired = (loginExpired.body as { accessToken: string }).accessToken;
+        const expiredRes = await postAuth(
+          '/api/v1/orders',
+          { weeklyPackageId: nextWeekPkg.id, days: [{ dayOfWeek: 1, mealSlot: 'LUNCH' }] },
+          { Authorization: `Bearer ${tokenExpired}` },
+        );
+        expect(expiredRes.status).toBe(409);
+        expect((expiredRes.body as { error: { code: string } }).error.code).toBe('CONFLICT');
+      } finally {
+        vi.useRealTimers();
+        await db.order.deleteMany({ where: { weeklyPackageId: nextWeekPkg.id } });
+        await db.weeklyPackage.delete({ where: { id: nextWeekPkg.id } });
+      }
+    });
   });
 
   describe('GET /orders', () => {
