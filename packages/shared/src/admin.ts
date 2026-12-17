@@ -65,8 +65,12 @@ export const AdminOverviewResponseSchema = z.object({
 export type AdminOverviewResponse = z.infer<typeof AdminOverviewResponseSchema>;
 
 // ---- A-04: Daftar Semua Pesanan (GET /admin/orders) ----
+export const AdminOrderStatusGroupEnum = z.enum(['NEW', 'APPROVED', 'CANCELLED']);
+export type AdminOrderStatusGroup = z.infer<typeof AdminOrderStatusGroupEnum>;
+
 export const AdminOrdersQuerySchema = z.object({
   status: OrderStatusEnum.optional(),
+  statusGroup: AdminOrderStatusGroupEnum.optional(),
   paymentStatus: PaymentStatusSchema.optional(),
   weekStart: z
     .string()
@@ -77,6 +81,13 @@ export const AdminOrdersQuerySchema = z.object({
 });
 
 export type AdminOrdersQuery = z.infer<typeof AdminOrdersQuerySchema>;
+
+export const AdminDeleteOrderResponseSchema = z.object({
+  deleted: z.literal(true),
+  id: z.string(),
+});
+
+export type AdminDeleteOrderResponse = z.infer<typeof AdminDeleteOrderResponseSchema>;
 
 export const AdminOrderAddressSummarySchema = z.object({
   label: z.string(),

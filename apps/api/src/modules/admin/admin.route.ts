@@ -7,6 +7,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import {
   AdminAuditLogItemSchema,
   AdminAuditLogsQuerySchema,
+  AdminDeleteOrderResponseSchema,
   AdminOrderItemSchema,
   AdminOrdersQuerySchema,
   AdminOverviewQuerySchema,
@@ -20,6 +21,7 @@ import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/o
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import {
   createAdminUser,
+  deleteCancelledAdminOrder,
   getAdminOverview,
   listAdminAuditLogs,
   listAdminOrders,
@@ -93,6 +95,63 @@ app.openapi(getAdminOrdersRoute, async (c) => {
   const query = c.req.valid('query');
   const orders = await listAdminOrders(query);
   return c.json(z.array(AdminOrderItemSchema).parse(orders), 200);
+});
+
+const deleteAdminOrderRoute = createRoute({
+  method: 'delete',
+  path: '/admin/orders/{id}',
+  tags: ['Admin'],
+  summary: 'Hapus permanen pesanan yang sudah dibatalkan atau kedaluwarsa (Admin)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  request: {
+    params: UserIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Pesanan berhasil dihapus',
+      content: {
+        'application/json': {
+          schema: AdminDeleteOrderResponseSchema,
+        },
+      },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Pesanan tidak ditemukan'),
+    409: jsonErrorResponse('Hanya pesanan dibatalkan atau kedaluwarsa yang dapat dihapus'),
+    500: jsonErrorResponse('Terjadi kesalahan pada server'),
+  },
+});
+
+app.openapi(deleteAdminOrderRoute, async (c) => {
+  const { id: orderId } = c.req.valid('param');
+  const { id: adminId } = c.get('user');
+
+  try {
+    const deleted = await deleteCancelledAdminOrder({ adminId, orderId });
+    return c.json(AdminDeleteOrderResponseSchema.parse(deleted), 200);
+  } catch (err: unknown) {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'ORDER_NOT_FOUND') {
+      return c.json({ error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan' } }, 404);
+    }
+    if (code === 'ORDER_NOT_DELETABLE') {
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'Hanya pesanan berstatus dibatalkan atau kedaluwarsa yang dapat dihapus',
+          },
+        },
+        409,
+      );
+    }
+    return c.json(
+      { error: { code: 'INTERNAL_ERROR', message: 'Terjadi kesalahan pada server' } },
+      500,
+    );
+  }
 });
 
 const listAdminUsersRoute = createRoute({

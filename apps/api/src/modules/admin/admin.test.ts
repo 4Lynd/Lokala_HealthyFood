@@ -645,4 +645,170 @@ describe('Operational Admin Endpoints (A-03, A-04, A-09, A-10)', () => {
       }
     });
   });
+
+  describe('Filter statusGroup & DELETE /admin/orders/:id (pesanan dibatalkan/kedaluwarsa)', () => {
+    it('GET /admin/orders?statusGroup=NEW|APPROVED|CANCELLED memfilter sesuai grup & DELETE /admin/orders/:id hanya menghapus CANCELLED/EXPIRED', async () => {
+      const passwordHash = await hashPassword(TEST_PASSWORD);
+      const customer = await db.user.create({
+        data: {
+          email: 'admin-ops-delete-order@example.com',
+          passwordHash,
+          role: 'USER',
+        },
+      });
+      const weekStart = new Date('2027-02-01T00:00:00.000Z');
+      const weekEnd = new Date('2027-02-06T23:59:59.000Z');
+
+      const pkg = await db.weeklyPackage.create({
+        data: {
+          name: 'Paket Uji Delete Order',
+          price: 100_000,
+          weekStart,
+          weekEnd,
+          isPublished: true,
+        },
+      });
+
+      const [pendingOrd, paidOrd, cancelledOrd, expiredOrd] = await Promise.all([
+        db.order.create({
+          data: {
+            userId: customer.id,
+            weeklyPackageId: pkg.id,
+            status: 'PENDING_PAYMENT',
+            totalAmount: 100_000,
+            deliveryFee: 0,
+            weekStart,
+            weekEnd,
+          },
+        }),
+        db.order.create({
+          data: {
+            userId: customer.id,
+            weeklyPackageId: pkg.id,
+            status: 'PAID',
+            totalAmount: 100_000,
+            deliveryFee: 0,
+            weekStart,
+            weekEnd,
+          },
+        }),
+        db.order.create({
+          data: {
+            userId: customer.id,
+            weeklyPackageId: pkg.id,
+            status: 'CANCELLED',
+            totalAmount: 100_000,
+            deliveryFee: 0,
+            weekStart,
+            weekEnd,
+          },
+        }),
+        db.order.create({
+          data: {
+            userId: customer.id,
+            weeklyPackageId: pkg.id,
+            status: 'EXPIRED',
+            totalAmount: 100_000,
+            deliveryFee: 0,
+            weekStart,
+            weekEnd,
+          },
+        }),
+      ]);
+
+      try {
+        // Filter statusGroup
+        const newGroupRes = await apiReq(
+          'GET',
+          '/api/v1/admin/orders?statusGroup=NEW&search=admin-ops-delete-order',
+          { token: adminToken },
+        );
+        expect(newGroupRes.status).toBe(200);
+        const newIds = (newGroupRes.json as Array<{ id: string }>).map((o) => o.id);
+        expect(newIds).toEqual([pendingOrd.id]);
+
+        const approvedGroupRes = await apiReq(
+          'GET',
+          '/api/v1/admin/orders?statusGroup=APPROVED&search=admin-ops-delete-order',
+          { token: adminToken },
+        );
+        expect(approvedGroupRes.status).toBe(200);
+        const approvedIds = (approvedGroupRes.json as Array<{ id: string }>).map((o) => o.id);
+        expect(approvedIds).toEqual([paidOrd.id]);
+
+        const cancelledGroupRes = await apiReq(
+          'GET',
+          '/api/v1/admin/orders?statusGroup=CANCELLED&search=admin-ops-delete-order',
+          { token: adminToken },
+        );
+        expect(cancelledGroupRes.status).toBe(200);
+        const cancelledIds = (cancelledGroupRes.json as Array<{ id: string }>).map((o) => o.id);
+        expect(cancelledIds.sort()).toEqual([cancelledOrd.id, expiredOrd.id].sort());
+
+        // RBAC: tanpa token -> 401, non-admin -> 403
+        const noAuthDel = await apiReq('DELETE', `/api/v1/admin/orders/${cancelledOrd.id}`);
+        expect(noAuthDel.status).toBe(401);
+
+        const userDel = await apiReq('DELETE', `/api/v1/admin/orders/${cancelledOrd.id}`, {
+          token: userToken,
+        });
+        expect(userDel.status).toBe(403);
+
+        // 404 untuk ID tidak ada
+        const notFoundDel = await apiReq('DELETE', '/api/v1/admin/orders/order-tidak-ada-999', {
+          token: adminToken,
+        });
+        expect(notFoundDel.status).toBe(404);
+
+        // 409 untuk order PENDING_PAYMENT dan PAID
+        const delPending = await apiReq('DELETE', `/api/v1/admin/orders/${pendingOrd.id}`, {
+          token: adminToken,
+        });
+        expect(delPending.status).toBe(409);
+
+        const delPaid = await apiReq('DELETE', `/api/v1/admin/orders/${paidOrd.id}`, {
+          token: adminToken,
+        });
+        expect(delPaid.status).toBe(409);
+
+        // 200 untuk CANCELLED & EXPIRED
+        const delCancelled = await apiReq('DELETE', `/api/v1/admin/orders/${cancelledOrd.id}`, {
+          token: adminToken,
+        });
+        expect(delCancelled.status).toBe(200);
+        expect(delCancelled.json).toEqual({ deleted: true, id: cancelledOrd.id });
+
+        const delExpired = await apiReq('DELETE', `/api/v1/admin/orders/${expiredOrd.id}`, {
+          token: adminToken,
+        });
+        expect(delExpired.status).toBe(200);
+        expect(delExpired.json).toEqual({ deleted: true, id: expiredOrd.id });
+
+        // Pastikan benar-benar terhapus di DB
+        const remaining = await db.order.findMany({
+          where: { id: { in: [cancelledOrd.id, expiredOrd.id] } },
+        });
+        expect(remaining).toHaveLength(0);
+
+        // Audit log tercatat
+        const auditRes = await apiReq('GET', '/api/v1/admin/audit-logs?entityType=Order&limit=20', {
+          token: adminToken,
+        });
+        expect(auditRes.status).toBe(200);
+        const auditList = auditRes.json as Array<{ action: string; entityId: string }>;
+        expect(
+          auditList.some(
+            (a) => a.action === 'ADMIN_ORDER_DELETED' && a.entityId === cancelledOrd.id,
+          ),
+        ).toBe(true);
+        expect(
+          auditList.some((a) => a.action === 'ADMIN_ORDER_DELETED' && a.entityId === expiredOrd.id),
+        ).toBe(true);
+      } finally {
+        await db.order.deleteMany({ where: { userId: customer.id } });
+        await db.weeklyPackage.deleteMany({ where: { id: pkg.id } });
+        await db.user.deleteMany({ where: { id: customer.id } });
+      }
+    });
+  });
 });

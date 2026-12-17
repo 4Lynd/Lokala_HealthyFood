@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import type { AdminOrderItem } from '@lokala/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AdminOrderStatusGroup } from '@lokala/shared';
 import { buildGoogleMapsExternalUrl } from '@/components/google-map-picker';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
@@ -20,49 +20,31 @@ import {
   formatRupiah,
 } from '@/lib/format';
 
-type OrderStatus = AdminOrderItem['status'];
-
-const ORDER_STATUS_OPTIONS: Array<{ value: '' | OrderStatus; label: string }> = [
-  { value: '', label: 'Semua Status Pesanan' },
-  { value: 'PAID', label: 'Lunas (PAID)' },
-  { value: 'PENDING_PAYMENT', label: 'Menunggu Pembayaran' },
-  { value: 'EXPIRED', label: 'Kedaluwarsa (EXPIRED)' },
-  { value: 'CANCELLED', label: 'Dibatalkan' },
-  { value: 'DRAFT', label: 'Draf' },
+const ORDER_TABS: Array<{ id: AdminOrderStatusGroup; label: string }> = [
+  { id: 'NEW', label: 'Pesanan Baru' },
+  { id: 'APPROVED', label: 'Pesanan Disetujui' },
+  { id: 'CANCELLED', label: 'Pesanan Dibatalkan' },
 ];
 
 export default function AdminOrdersPage() {
-  const [statusFilter, setStatusFilter] = useState<'' | OrderStatus>('');
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<AdminOrderStatusGroup>('NEW');
   const [weekStartFilter, setWeekStartFilter] = useState('');
-  const [courierIdFilter, setCourierIdFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const [invoiceFeedback, setInvoiceFeedback] = useState<string | null>(null);
-  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [downloadingOrderId, setDownloadingOrderId] = useState<string | null>(null);
-
-  const couriersQuery = useQuery({
-    queryKey: ['admin-couriers-list'],
-    queryFn: async () => {
-      const res = await apiClient.GET('/api/v1/admin/users', {
-        params: { query: { role: 'COURIER' } },
-      });
-      if (!res.data) {
-        throw new Error(extractApiError(res.error, 'Gagal memuat daftar kurir').message);
-      }
-      return res.data;
-    },
-  });
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
 
   const ordersQuery = useQuery({
-    queryKey: ['admin-orders', statusFilter, weekStartFilter, courierIdFilter, appliedSearch],
+    queryKey: ['admin-orders', activeTab, weekStartFilter, appliedSearch],
     queryFn: async () => {
       const res = await apiClient.GET('/api/v1/admin/orders', {
         params: {
           query: {
-            ...(statusFilter ? { status: statusFilter } : {}),
+            statusGroup: activeTab,
             ...(weekStartFilter ? { weekStart: weekStartFilter } : {}),
-            ...(courierIdFilter ? { courierId: courierIdFilter } : {}),
             ...(appliedSearch ? { search: appliedSearch } : {}),
           },
         },
@@ -87,24 +69,50 @@ export default function AdminOrdersPage() {
     },
     onSuccess: (inv) => {
       setDownloadingOrderId(null);
-      setInvoiceError(null);
-      setInvoiceFeedback(`Membuka PDF Nota ${inv.invoiceNo}...`);
+      setActionError(null);
+      setActionFeedback(`Membuka PDF Nota ${inv.invoiceNo}...`);
       window.open(inv.signedUrl, '_blank', 'noopener,noreferrer');
     },
     onError: (err) => {
       setDownloadingOrderId(null);
-      setInvoiceFeedback(null);
-      setInvoiceError(err instanceof Error ? err.message : 'Gagal membuka PDF nota');
+      setActionFeedback(null);
+      setActionError(err instanceof Error ? err.message : 'Gagal membuka PDF nota');
+    },
+  });
+
+  const deleteOrderMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      const res = await apiClient.DELETE('/api/v1/admin/orders/{id}', {
+        params: { path: { id: orderId } },
+      });
+      if (!res.data) {
+        throw new Error(extractApiError(res.error, 'Gagal menghapus pesanan').message);
+      }
+      return res.data;
+    },
+    onSuccess: async (deleted) => {
+      setConfirmDeleteOrderId(null);
+      setActionError(null);
+      setActionFeedback(`Pesanan #${deleted.id} berhasil dihapus.`);
+      await queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+    },
+    onError: (err) => {
+      setActionFeedback(null);
+      setActionError(err instanceof Error ? err.message : 'Gagal menghapus pesanan');
     },
   });
 
   const orders = ordersQuery.data ?? [];
-  const couriers = couriersQuery.data ?? [];
+
+  const handleTabChange = (tab: AdminOrderStatusGroup) => {
+    setActiveTab(tab);
+    setConfirmDeleteOrderId(null);
+    setActionError(null);
+    setActionFeedback(null);
+  };
 
   const handleResetFilters = () => {
-    setStatusFilter('');
     setWeekStartFilter('');
-    setCourierIdFilter('');
     setSearchInput('');
     setAppliedSearch('');
   };
@@ -116,7 +124,7 @@ export default function AdminOrdersPage() {
         description="Pantau pesanan lintas pelanggan, cek jarak lurus alamat dari lokasi dapur, rincian sesi Makan Siang & Malam, kurir yang bertugas, serta unduh PDF nota pembayaran."
       />
 
-      {/* Filter Bar */}
+      {/* Kotak Filter + 3 Tab Pilihan */}
       <Card className="border border-border bg-muted/60">
         <form
           onSubmit={(e) => {
@@ -125,111 +133,60 @@ export default function AdminOrdersPage() {
           }}
           className="space-y-4"
         >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label
-                htmlFor="filter-order-status"
-                className="block text-xs font-semibold text-foreground"
-              >
-                Status Pesanan
-              </label>
-              <select
-                id="filter-order-status"
-                value={statusFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (
-                    val === '' ||
-                    val === 'PAID' ||
-                    val === 'PENDING_PAYMENT' ||
-                    val === 'EXPIRED' ||
-                    val === 'CANCELLED' ||
-                    val === 'DRAFT'
-                  ) {
-                    setStatusFilter(val);
-                  }
-                }}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-              >
-                {ORDER_STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.label} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex-1">
+              <div>
+                <label
+                  htmlFor="filter-week-start"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Minggu Mulai (Senin WIB)
+                </label>
+                <input
+                  id="filter-week-start"
+                  type="date"
+                  value={weekStartFilter}
+                  onChange={(e) => setWeekStartFilter(e.target.value)}
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="filter-search"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Cari Email / Nota / ID
+                </label>
+                <input
+                  id="filter-search"
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="pelanggan@email / INV/..."
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
+                />
+              </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="filter-week-start"
-                className="block text-xs font-semibold text-foreground"
-              >
-                Minggu Mulai (Senin WIB)
-              </label>
-              <input
-                id="filter-week-start"
-                type="date"
-                value={weekStartFilter}
-                onChange={(e) => setWeekStartFilter(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="filter-courier"
-                className="block text-xs font-semibold text-foreground"
-              >
-                Kurir Bertugas
-              </label>
-              <select
-                id="filter-courier"
-                value={courierIdFilter}
-                onChange={(e) => setCourierIdFilter(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-              >
-                <option value="">Semua Kurir</option>
-                {couriers.map((courier) => (
-                  <option key={courier.id} value={courier.id}>
-                    {courier.email} {courier.isActive ? '' : '(Nonaktif)'}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="filter-search"
-                className="block text-xs font-semibold text-foreground"
-              >
-                Cari Email / Nota / ID
-              </label>
-              <input
-                id="filter-search"
-                type="search"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="pelanggan@email / INV/..."
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs font-medium text-muted-foreground">
-              Menampilkan <strong>{orders.length}</strong> pesanan sesuai filter.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" size="sm">
+            <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+              <Button type="submit" size="sm" className="min-h-[44px]">
                 Terapkan Pencarian
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={handleResetFilters}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-[44px]"
+                onClick={handleResetFilters}
+              >
                 Reset Filter
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                className="min-h-[44px]"
                 onClick={() => void ordersQuery.refetch()}
                 disabled={ordersQuery.isFetching}
               >
@@ -237,21 +194,52 @@ export default function AdminOrdersPage() {
               </Button>
             </div>
           </div>
+
+          {/* 3 Tab Pilihan: Kiri Baru, Tengah Disetujui, Kanan Dibatalkan */}
+          <div
+            role="tablist"
+            aria-label="Kategori status pesanan"
+            className="grid grid-cols-1 gap-2 rounded-2xl border border-border bg-card p-1.5 sm:grid-cols-3"
+          >
+            {ORDER_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleTabChange(tab.id)}
+                  className={
+                    isActive
+                      ? 'min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors'
+                      : 'min-h-[44px] rounded-xl px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/60'
+                  }
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-xs font-medium text-muted-foreground">
+            Menampilkan <strong>{orders.length}</strong> pesanan sesuai filter.
+          </p>
         </form>
       </Card>
 
-      {invoiceFeedback && (
+      {actionFeedback && (
         <div className="rounded-2xl border border-primary/30 bg-pill px-4 py-3 text-sm font-medium text-pill-foreground">
-          {invoiceFeedback}
+          {actionFeedback}
         </div>
       )}
 
-      {invoiceError && (
+      {actionError && (
         <div
           role="alert"
           className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
         >
-          {invoiceError}
+          {actionError}
         </div>
       )}
 
@@ -348,6 +336,44 @@ export default function AdminOrdersPage() {
                         : 'Unduh PDF Nota'}
                     </Button>
                   )}
+
+                  {activeTab === 'CANCELLED' &&
+                    (order.status === 'CANCELLED' || order.status === 'EXPIRED') &&
+                    (confirmDeleteOrderId === order.id ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="text-xs font-medium text-red-900">
+                          Hapus permanen?
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="bg-red-700 text-white hover:bg-red-800"
+                          disabled={deleteOrderMutation.isPending}
+                          onClick={() => deleteOrderMutation.mutate(order.id)}
+                        >
+                          {deleteOrderMutation.isPending ? 'Menghapus...' : 'Ya, Hapus'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={deleteOrderMutation.isPending}
+                          onClick={() => setConfirmDeleteOrderId(null)}
+                        >
+                          Batal
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="border-red-300 text-red-800 hover:bg-red-50"
+                        onClick={() => setConfirmDeleteOrderId(order.id)}
+                      >
+                        Hapus Pesanan
+                      </Button>
+                    ))}
                 </div>
               </div>
 

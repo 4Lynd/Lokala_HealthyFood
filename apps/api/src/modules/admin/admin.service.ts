@@ -1,3 +1,5 @@
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { haversineKm } from '@lokala/routing';
 import {
   DELIVERY_FEE_PER_KM_KEY,
@@ -9,8 +11,10 @@ import {
   orderDayDateString,
   type AdminAuditLogItem,
   type AdminAuditLogsQuery,
+  type AdminDeleteOrderResponse,
   type AdminOrderItem,
   type AdminOrdersQuery,
+  type AdminOrderStatusGroup,
   type AdminOverviewResponse,
   type AdminUserCreateInput,
   type AdminUserItem,
@@ -19,6 +23,7 @@ import {
 } from '@lokala/shared';
 import { hashPassword } from '../../lib/auth';
 import { db } from '../../lib/db';
+import { PAYMENT_PROOF_DIR } from '../../lib/payment-proof-storage';
 import { maskAccountNumber, serializePaymentProofSummary } from '../../lib/payment-service';
 
 const SURAKARTA_CENTER_LAT = -7.5666;
@@ -289,13 +294,35 @@ export async function getAdminOverview(dateParam?: string): Promise<AdminOvervie
   };
 }
 
+type FilterOrderStatus = NonNullable<AdminOrdersQuery['status']>;
+
+const ORDER_STATUS_GROUP_MAP: Record<AdminOrderStatusGroup, FilterOrderStatus[]> = {
+  NEW: ['PENDING_PAYMENT', 'DRAFT'],
+  APPROVED: ['PAID'],
+  CANCELLED: ['CANCELLED', 'EXPIRED'],
+};
+
+function resolveOrderStatusFilter(
+  status?: FilterOrderStatus,
+  statusGroup?: AdminOrderStatusGroup,
+): { status?: FilterOrderStatus | { in: FilterOrderStatus[] } } {
+  if (statusGroup) {
+    const allowed = ORDER_STATUS_GROUP_MAP[statusGroup];
+    if (status) {
+      return allowed.includes(status) ? { status } : { status: { in: [] } };
+    }
+    return { status: { in: allowed } };
+  }
+  return status ? { status } : {};
+}
+
 export async function listAdminOrders(query: AdminOrdersQuery): Promise<AdminOrderItem[]> {
   const depotRow = await db.setting.findUnique({ where: { key: DEPOT_SETTING_KEY } });
   const depotInfo = parseDepotSetting(depotRow?.value);
 
   const orders = await db.order.findMany({
     where: {
-      ...(query.status ? { status: query.status } : {}),
+      ...resolveOrderStatusFilter(query.status, query.statusGroup),
       ...(query.paymentStatus ? { payment: { status: query.paymentStatus } } : {}),
       ...(query.courierId
         ? {
@@ -676,4 +703,73 @@ export async function listAdminAuditLogs(
     newValues: scrubSensitiveJson(log.newValues),
     createdAt: log.createdAt.toISOString(),
   }));
+}
+
+const SAFE_PROOF_FILENAME_REGEX = /^[0-9a-f]{32}\.(jpg|png|webp)$/;
+
+export async function deleteCancelledAdminOrder(params: {
+  adminId: string;
+  orderId: string;
+}): Promise<AdminDeleteOrderResponse> {
+  const { result, proofFilePaths } = await db.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: params.orderId },
+      select: {
+        id: true,
+        status: true,
+        totalAmount: true,
+        weekStart: true,
+        payment: {
+          select: {
+            paymentProofs: {
+              select: { filePath: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new Error('ORDER_NOT_FOUND');
+    }
+
+    if (order.status !== 'CANCELLED' && order.status !== 'EXPIRED') {
+      throw new Error('ORDER_NOT_DELETABLE');
+    }
+
+    const filePaths = (order.payment?.paymentProofs ?? []).map((p) => p.filePath);
+
+    await tx.order.delete({ where: { id: order.id } });
+
+    await tx.auditLog.create({
+      data: {
+        userId: params.adminId,
+        action: 'ADMIN_ORDER_DELETED',
+        entityType: 'Order',
+        entityId: order.id,
+        oldValues: {
+          status: order.status,
+          totalAmount: order.totalAmount,
+          weekStart: order.weekStart.toISOString(),
+        },
+        newValues: { deleted: true },
+      },
+    });
+
+    return {
+      result: { deleted: true as const, id: order.id },
+      proofFilePaths: filePaths,
+    };
+  });
+
+  for (const fileName of proofFilePaths) {
+    if (!SAFE_PROOF_FILENAME_REGEX.test(fileName)) continue;
+    try {
+      await unlink(join(PAYMENT_PROOF_DIR, fileName));
+    } catch {
+      // Abaikan jika file bukti sudah terhapus dari disk
+    }
+  }
+
+  return result;
 }
