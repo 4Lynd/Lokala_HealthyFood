@@ -1812,6 +1812,65 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/public/menu-today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Menu hari ini dan jadwal mingguan dari paket terpublikasi (Publik) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Detail menu sesi siang/malam hari ini dan jadwal Senin-Sabtu */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            packageId: string | null;
+                            packageName: string | null;
+                            todayDayOfWeek: number;
+                            lunch: {
+                                menuName: string;
+                                description: string | null;
+                                imagePath: string | null;
+                                pricePerBox: number;
+                                items: string[];
+                            } | null;
+                            dinner: {
+                                menuName: string;
+                                description: string | null;
+                                imagePath: string | null;
+                                pricePerBox: number;
+                                items: string[];
+                            } | null;
+                            weeklyDays: {
+                                dayOfWeek: number;
+                                lunchMenu: string | null;
+                                dinnerMenu: string | null;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/packages": {
         parameters: {
             query?: never;

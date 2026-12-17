@@ -1,7 +1,10 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  dateToDayOfWeek,
+  jakartaTodayDateString,
   MealSlotSchema,
   PackageResponseSchema,
+  PublicMenuTodayResponseSchema,
   WeeklyPackageCreateSchema,
   WeeklyPackageUpdateSchema,
 } from '@lokala/shared';
@@ -889,6 +892,129 @@ app.openapi(adminDeletePackageDayRoute, async (c) => {
   });
 
   return c.json({ message: 'PackageDay berhasil dihapus' }, 200);
+});
+
+const listPublicMenuTodayRoute = createRoute({
+  method: 'get',
+  path: '/public/menu-today',
+  tags: ['Packages'],
+  summary: 'Menu hari ini dan jadwal mingguan dari paket terpublikasi (Publik)',
+  responses: {
+    200: {
+      description: 'Detail menu sesi siang/malam hari ini dan jadwal Senin-Sabtu',
+      content: {
+        'application/json': {
+          schema: PublicMenuTodayResponseSchema,
+        },
+      },
+    },
+  },
+});
+
+function serializePublicMenuDish(
+  day: {
+    menuName: string;
+    description: string | null;
+    imagePath: string | null;
+    price: number;
+    packageItems: Array<{ menuItemName: string; itemPrice: number }>;
+  },
+  fallbackImagePath: string | null,
+) {
+  const itemsTotal = day.packageItems.reduce((sum, item) => sum + item.itemPrice, 0);
+  return {
+    menuName: day.menuName,
+    description: day.description,
+    imagePath: day.imagePath ?? fallbackImagePath,
+    pricePerBox: day.price + itemsTotal,
+    items: day.packageItems.map((item) => item.menuItemName),
+  };
+}
+
+// ---- GET /api/v1/public/menu-today (Publik untuk landing page) ----
+app.openapi(listPublicMenuTodayRoute, async (c) => {
+  const now = new Date();
+  const todayStr = jakartaTodayDateString(now);
+  const rawDow = dateToDayOfWeek(todayStr);
+  const todayDayOfWeek = rawDow >= 1 && rawDow <= 6 ? rawDow : 1;
+
+  const packageInclude = {
+    packageDays: {
+      orderBy: { dayOfWeek: 'asc' as const },
+      include: { packageItems: true },
+    },
+  };
+
+  const activePackage = await db.weeklyPackage.findFirst({
+    where: {
+      isPublished: true,
+      weekStart: { lte: now },
+      weekEnd: { gte: now },
+    },
+    orderBy: { createdAt: 'desc' },
+    include: packageInclude,
+  });
+
+  const pkg =
+    activePackage ??
+    (await db.weeklyPackage.findFirst({
+      where: { isPublished: true },
+      orderBy: [{ weekStart: 'desc' }, { createdAt: 'desc' }],
+      include: packageInclude,
+    }));
+
+  if (!pkg) {
+    return c.json(
+      {
+        packageId: null,
+        packageName: null,
+        todayDayOfWeek,
+        lunch: null,
+        dinner: null,
+        weeklyDays: [],
+      },
+      200,
+    );
+  }
+
+  const lunchDay = pkg.packageDays.find(
+    (d) => d.dayOfWeek === todayDayOfWeek && d.mealSlot === 'LUNCH',
+  );
+  const dinnerDay = pkg.packageDays.find(
+    (d) => d.dayOfWeek === todayDayOfWeek && d.mealSlot === 'DINNER',
+  );
+
+  const lunchFallbackImage =
+    pkg.packageDays.find((d) => d.mealSlot === 'LUNCH' && d.imagePath !== null)?.imagePath ?? null;
+  const dinnerFallbackImage =
+    pkg.packageDays.find((d) => d.mealSlot === 'DINNER' && d.imagePath !== null)?.imagePath ??
+    null;
+
+  const weeklyDays = [1, 2, 3, 4, 5, 6].map((dayOfWeek) => {
+    const lunch = pkg.packageDays.find(
+      (d) => d.dayOfWeek === dayOfWeek && d.mealSlot === 'LUNCH',
+    );
+    const dinner = pkg.packageDays.find(
+      (d) => d.dayOfWeek === dayOfWeek && d.mealSlot === 'DINNER',
+    );
+    return {
+      dayOfWeek,
+      lunchMenu: lunch?.menuName ?? null,
+      dinnerMenu: dinner?.menuName ?? null,
+    };
+  });
+
+  return c.json(
+    {
+      packageId: pkg.id,
+      packageName: pkg.name,
+      todayDayOfWeek,
+      lunch: lunchDay ? serializePublicMenuDish(lunchDay, lunchFallbackImage) : null,
+      dinner: dinnerDay ? serializePublicMenuDish(dinnerDay, dinnerFallbackImage) : null,
+      weeklyDays,
+    },
+    200,
+  );
 });
 
 const listPublishedPackagesRoute = createRoute({

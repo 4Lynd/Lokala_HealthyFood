@@ -218,6 +218,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/me': ['get'],
       '/api/v1/me/profile': ['patch'],
       '/api/v1/admin-check': ['get'],
+      '/api/v1/public/menu-today': ['get'],
       '/api/v1/packages': ['get'],
       '/api/v1/admin/packages': ['get', 'post'],
       '/api/v1/admin/packages/{id}': ['get', 'patch', 'delete'],
@@ -283,7 +284,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(74);
+    expect(operationCount).toBe(75);
 
     const paymentProofGetOp = doc.paths['/api/v1/orders/{id}/payment/proof']?.get;
     expect(paymentProofGetOp?.responses?.['200']?.content?.['image/jpeg']?.schema).toEqual({

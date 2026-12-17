@@ -242,7 +242,7 @@ export const siteContent: SiteContent = {
       { strong: 'Gratis ongkir', detail: 'dalam 10 km dari dapur' },
     ],
     image: {
-      filename: 'hero-paket-sehat.jpg',
+      filename: 'makansehat.webp',
       alt: 'Kotak paket makan sehat mingguan Lokala berisi nasi merah, dada ayam panggang rempah, dan sayuran segar',
       placeholderLabel: 'Foto utama: paket makan sehat',
     },

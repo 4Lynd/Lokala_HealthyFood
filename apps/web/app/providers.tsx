@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { UserResponse } from '@lokala/shared';
+import { BrandLogo } from '../components/brand-logo';
 import { Button, ButtonLink } from '../components/ui/button';
 import { WorkspaceSidebarLayout } from '../components/workspace-sidebar';
 import { siteContent } from '../content/site';
@@ -124,9 +125,10 @@ function AppShell({ children }: { children: ReactNode }) {
         <div className="flex w-full flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
           <Link
             href={header.brandHref}
-            className="font-heading text-[28px] font-semibold leading-none text-primary no-underline hover:underline"
+            aria-label={header.brandName}
+            className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            {header.brandName}
+            <BrandLogo alt={header.brandName} />
           </Link>
 
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">

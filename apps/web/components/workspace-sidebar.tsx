@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { UserResponse } from '@lokala/shared';
 import { formatUserRole } from '../lib/format';
+import { BrandLogo } from './brand-logo';
 
 export type SidebarIconName =
   | 'overview'
@@ -259,9 +260,14 @@ function SidebarPanelContent({
           <Link
             href="/"
             onClick={onNavigate}
-            className="font-heading text-[26px] font-semibold leading-none text-primary no-underline hover:underline"
+            aria-label="Lokala"
+            className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            Lokala
+            <BrandLogo
+              alt="Lokala"
+              className="h-12 w-36"
+              imageClassName="h-14 w-14 scale-[2.4]"
+            />
           </Link>
           <p className="mt-1.5 truncate text-xs font-semibold text-pill-foreground">
             <span className="inline-flex items-center rounded-pill bg-pill px-2.5 py-0.5">
@@ -426,9 +432,14 @@ export function WorkspaceSidebarLayout({
 
           <Link
             href="/"
-            className="font-heading text-2xl font-semibold leading-none text-primary no-underline"
+            aria-label="Lokala"
+            className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            Lokala
+            <BrandLogo
+              alt="Lokala"
+              className="h-10 w-28"
+              imageClassName="h-12 w-12 scale-[2.2]"
+            />
           </Link>
         </div>
 

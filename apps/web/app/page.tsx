@@ -1,11 +1,42 @@
 import { Fragment } from 'react';
 import Link from 'next/link';
+import type { PublicMenuTodayResponse } from '@lokala/shared';
+import { BrandLogo } from '@/components/brand-logo';
 import { SiteImage } from '@/components/site-image';
 import { ButtonLink } from '@/components/ui/button';
 import { Badge, Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { siteContent } from '@/content/site';
+import { formatDayOfWeek, formatRupiah, menuPhotoUrl } from '@/lib/format';
 
-export default function HomePage() {
+export const dynamic = 'force-dynamic';
+
+const EMPTY_MENU_TODAY: PublicMenuTodayResponse = {
+  packageId: null,
+  packageName: null,
+  todayDayOfWeek: 1,
+  lunch: null,
+  dinner: null,
+  weeklyDays: [],
+};
+
+async function fetchPublicMenuToday(): Promise<PublicMenuTodayResponse> {
+  const apiBase = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:3001';
+  try {
+    const res = await fetch(`${apiBase}/api/v1/public/menu-today`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) {
+      return EMPTY_MENU_TODAY;
+    }
+    return (await res.json()) as PublicMenuTodayResponse;
+  } catch {
+    return EMPTY_MENU_TODAY;
+  }
+}
+
+export default async function HomePage() {
+  const menuToday = await fetchPublicMenuToday();
   const {
     localBusinessJsonLd,
     header,
@@ -38,9 +69,10 @@ export default function HomePage() {
         <div className="flex w-full flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:px-12">
           <Link
             href={header.brandHref}
-            className="font-heading text-[28px] font-semibold leading-none text-primary hover:underline"
+            aria-label={header.brandName}
+            className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            {header.brandName}
+            <BrandLogo alt={header.brandName} />
           </Link>
 
           {/*<nav
@@ -104,6 +136,7 @@ export default function HomePage() {
               alt={hero.image.alt}
               placeholderLabel={hero.image.placeholderLabel}
               aspect="hero"
+              fit="contain"
               priority
               sizes="(max-width: 1024px) 100vw, 42vw"
             />
@@ -131,8 +164,111 @@ export default function HomePage() {
           </div>
         </section>
 
+        {/* Menu hari ini + Jadwal Senin-Sabtu */}
+        <section id={todayMenu.id} className="px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
+          <div className="flex w-full flex-col gap-10">
+            <div className="flex flex-col items-start gap-3">
+              <Badge tone="pill">{todayMenu.badge}</Badge>
+              <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
+                {todayMenu.title}
+              </h2>
+              <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                {todayMenu.subtitle}
+              </p>
+              <p className="text-sm text-muted-foreground">{todayMenu.dummyNotice}</p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              {todayMenu.dishes.map((dish) => {
+                const dynamicDish =
+                  dish.slot === 'LUNCH' ? menuToday.lunch : menuToday.dinner;
+                const displayName = dynamicDish?.menuName ?? dish.menuName;
+                const displayItems =
+                  dynamicDish && dynamicDish.items.length > 0 ? dynamicDish.items : dish.items;
+                const displayPriceLabel = dynamicDish
+                  ? `${formatRupiah(dynamicDish.pricePerBox)} per box`
+                  : dish.priceLabel;
+                const displayNote = dynamicDish?.description ?? dish.caloriesNote;
+
+                return (
+                  <Card key={dish.slot} className="border border-border">
+                    <SiteImage
+                      src={menuPhotoUrl(dynamicDish?.imagePath)}
+                      filename={dish.image.filename}
+                      alt={dynamicDish ? `${dish.slotBadge}: ${displayName}` : dish.image.alt}
+                      placeholderLabel={dish.image.placeholderLabel}
+                      aspect="wide"
+                      sizes="(max-width: 768px) 100vw, 48vw"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <Badge tone="pill">{dish.slotBadge}</Badge>
+                      <span className="text-sm font-medium text-muted-foreground">
+                        {dish.deliveryWindow}
+                      </span>
+                    </div>
+
+                    <CardTitle className="text-2xl">{displayName}</CardTitle>
+
+                    <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                      {displayItems.map((menuItem) => (
+                        <li key={menuItem}>{menuItem}</li>
+                      ))}
+                    </ul>
+
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                      <div>
+                        <p className="text-base font-semibold text-primary">{displayPriceLabel}</p>
+                        <p className="text-xs text-muted-foreground">{displayNote}</p>
+                      </div>
+                      <ButtonLink href={dish.cta.href} variant="outline" size="sm">
+                        {dish.cta.label}
+                      </ButtonLink>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col gap-5 pt-2">
+              <h3 className="font-heading text-2xl font-semibold text-primary sm:text-[28px]">
+                {todayMenu.weeklyScheduleTitle}
+              </h3>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {(menuToday.weeklyDays.length > 0
+                  ? menuToday.weeklyDays.map((day) => ({
+                      dayName: formatDayOfWeek(day.dayOfWeek),
+                      lunchLabel: 'Siang',
+                      lunchMenu: day.lunchMenu ?? 'Belum tersedia',
+                      dinnerLabel: 'Malam',
+                      dinnerMenu: day.dinnerMenu ?? 'Belum tersedia',
+                    }))
+                  : todayMenu.weeklyDays
+                ).map((day) => (
+                  <Card key={day.dayName} className="border border-border p-5 sm:p-6">
+                    <h4 className="font-heading text-[22px] font-semibold text-card-foreground">
+                      {day.dayName}
+                    </h4>
+                    <div className="space-y-1.5 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+                      <p>
+                        <strong className="font-semibold text-foreground">{day.lunchLabel}:</strong>{' '}
+                        {day.lunchMenu}
+                      </p>
+                      <p>
+                        <strong className="font-semibold text-foreground">{day.dinnerLabel}:</strong>{' '}
+                        {day.dinnerMenu}
+                      </p>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Dua sesi setiap hari */}
-        <section id={sessions.id} className="px-5 py-16 sm:px-8 lg:px-12 lg:py-[88px]">
+        <section id={sessions.id} className="bg-muted px-5 py-16 sm:px-8 lg:px-12 lg:py-[88px]">
           <div className="flex w-full flex-col gap-9">
             <div className="flex flex-col gap-3">
               <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
@@ -163,87 +299,6 @@ export default function HomePage() {
                   </CardFooter>
                 </Card>
               ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Menu hari ini + Jadwal Senin-Sabtu */}
-        <section id={todayMenu.id} className="bg-muted px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
-          <div className="flex w-full flex-col gap-10">
-            <div className="flex flex-col items-start gap-3">
-              <Badge tone="pill">{todayMenu.badge}</Badge>
-              <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
-                {todayMenu.title}
-              </h2>
-              <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                {todayMenu.subtitle}
-              </p>
-              <p className="text-sm text-muted-foreground">{todayMenu.dummyNotice}</p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              {todayMenu.dishes.map((dish) => (
-                <Card key={dish.slot} className="border border-border">
-                  <SiteImage
-                    filename={dish.image.filename}
-                    alt={dish.image.alt}
-                    placeholderLabel={dish.image.placeholderLabel}
-                    aspect="wide"
-                    sizes="(max-width: 768px) 100vw, 48vw"
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <Badge tone="pill">{dish.slotBadge}</Badge>
-                    <span className="text-sm font-medium text-muted-foreground">
-                      {dish.deliveryWindow}
-                    </span>
-                  </div>
-
-                  <CardTitle className="text-2xl">{dish.menuName}</CardTitle>
-
-                  <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    {dish.items.map((menuItem) => (
-                      <li key={menuItem}>{menuItem}</li>
-                    ))}
-                  </ul>
-
-                  <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                    <div>
-                      <p className="text-base font-semibold text-primary">{dish.priceLabel}</p>
-                      <p className="text-xs text-muted-foreground">{dish.caloriesNote}</p>
-                    </div>
-                    <ButtonLink href={dish.cta.href} variant="outline" size="sm">
-                      {dish.cta.label}
-                    </ButtonLink>
-                  </div>
-                </Card>
-              ))}
-            </div>
-
-            <div className="flex flex-col gap-5 pt-2">
-              <h3 className="font-heading text-2xl font-semibold text-primary sm:text-[28px]">
-                {todayMenu.weeklyScheduleTitle}
-              </h3>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {todayMenu.weeklyDays.map((day) => (
-                  <Card key={day.dayName} className="p-5 sm:p-6">
-                    <h4 className="font-heading text-[22px] font-semibold text-card-foreground">
-                      {day.dayName}
-                    </h4>
-                    <div className="space-y-1.5 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                      <p>
-                        <strong className="font-semibold text-foreground">{day.lunchLabel}:</strong>{' '}
-                        {day.lunchMenu}
-                      </p>
-                      <p>
-                        <strong className="font-semibold text-foreground">{day.dinnerLabel}:</strong>{' '}
-                        {day.dinnerMenu}
-                      </p>
-                    </div>
-                  </Card>
-                ))}
-              </div>
             </div>
           </div>
         </section>

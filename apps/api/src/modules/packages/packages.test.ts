@@ -396,4 +396,25 @@ describe('Packages (M3)', () => {
       expect(res.status).toBe(403);
     });
   });
+
+  describe('GET /public/menu-today', () => {
+    it('mengembalikan menu hari ini dan jadwal Senin-Sabtu tanpa perlu auth', async () => {
+      const { app } = await import('../../index');
+      const res = await app.request('http://localhost/api/v1/public/menu-today');
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        packageId: string | null;
+        packageName: string | null;
+        todayDayOfWeek: number;
+        lunch: unknown;
+        dinner: unknown;
+        weeklyDays: Array<{ dayOfWeek: number; lunchMenu: string | null; dinnerMenu: string | null }>;
+      };
+      expect(body.todayDayOfWeek).toBeGreaterThanOrEqual(1);
+      expect(body.todayDayOfWeek).toBeLessThanOrEqual(6);
+      expect(body).toHaveProperty('lunch');
+      expect(body).toHaveProperty('dinner');
+      expect(Array.isArray(body.weeklyDays)).toBe(true);
+    });
+  });
 });

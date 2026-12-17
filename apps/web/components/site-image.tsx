@@ -4,8 +4,11 @@ import Image from 'next/image';
 
 export type SiteImageAspect = 'hero' | 'wide' | 'square';
 export type SiteImageTone = 'light' | 'dark';
+export type SiteImageFit = 'cover' | 'contain';
 
 export interface SiteImageProps {
+  /** Direct image URL (e.g. from API /api/v1/menu-photos/...); takes precedence over filename */
+  src?: string | null;
   /** File name inside apps/web/public/images/ (e.g. "hero-box.jpg") */
   filename?: string;
   /** Accessible alternative text (always required) */
@@ -14,6 +17,7 @@ export interface SiteImageProps {
   placeholderLabel?: string;
   aspect?: SiteImageAspect;
   tone?: SiteImageTone;
+  fit?: SiteImageFit;
   priority?: boolean;
   sizes?: string;
   className?: string;
@@ -49,17 +53,29 @@ function resolvePublicImageSrc(filename: string | undefined): string | null {
 }
 
 export function SiteImage({
+  src,
   filename,
   alt,
   placeholderLabel,
   aspect = 'wide',
   tone = 'light',
+  fit = 'cover',
   priority = false,
   sizes = '(max-width: 768px) 100vw, 50vw',
   className = '',
 }: SiteImageProps) {
-  const resolvedSrc = resolvePublicImageSrc(filename);
   const shapeClass = ASPECT_CLASSES[aspect];
+  const fitClass = fit === 'contain' ? 'object-contain' : 'object-cover';
+
+  if (src) {
+    return (
+      <div className={`relative w-full overflow-hidden ${shapeClass} ${className}`.trim()}>
+        <img src={src} alt={alt} className={`h-full w-full ${fitClass}`} />
+      </div>
+    );
+  }
+
+  const resolvedSrc = resolvePublicImageSrc(filename);
 
   if (resolvedSrc) {
     return (
@@ -70,7 +86,7 @@ export function SiteImage({
           fill
           priority={priority}
           sizes={sizes}
-          className="object-cover"
+          className={fitClass}
         />
       </div>
     );

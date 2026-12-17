@@ -93,6 +93,29 @@ export const PackageResponseSchema = z.object({
   updatedAt: z.string(),
 });
 
+export const PublicMenuTodayDishSchema = z.object({
+  menuName: z.string(),
+  description: z.string().nullable(),
+  imagePath: z.string().nullable(),
+  pricePerBox: z.number().int(),
+  items: z.array(z.string()),
+});
+
+export const PublicWeeklyDaySchema = z.object({
+  dayOfWeek: z.number().int().min(1).max(6),
+  lunchMenu: z.string().nullable(),
+  dinnerMenu: z.string().nullable(),
+});
+
+export const PublicMenuTodayResponseSchema = z.object({
+  packageId: z.string().nullable(),
+  packageName: z.string().nullable(),
+  todayDayOfWeek: z.number().int().min(1).max(6),
+  lunch: PublicMenuTodayDishSchema.nullable(),
+  dinner: PublicMenuTodayDishSchema.nullable(),
+  weeklyDays: z.array(PublicWeeklyDaySchema),
+});
+
 export type WeeklyPackageCreateInput = z.infer<
   typeof WeeklyPackageCreateSchema
 >;
@@ -102,3 +125,8 @@ export type WeeklyPackageUpdateInput = z.infer<
 export type PackageItemInput = z.infer<typeof PackageItemBaseSchema>;
 export type PackageDayInput = z.infer<typeof PackageDayBaseSchema>;
 export type PackageResponse = z.infer<typeof PackageResponseSchema>;
+export type PublicMenuTodayDish = z.infer<typeof PublicMenuTodayDishSchema>;
+export type PublicWeeklyDay = z.infer<typeof PublicWeeklyDaySchema>;
+export type PublicMenuTodayResponse = z.infer<
+  typeof PublicMenuTodayResponseSchema
+>;
