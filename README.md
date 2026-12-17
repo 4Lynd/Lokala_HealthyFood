@@ -49,3 +49,6 @@ bash
 cd /Volumes/Workspace/HF/lokala/apps/mobile
 EXPO_PUBLIC_API_URL=http://10.0.2.2:3001 pnpm start
 Tekan a di terminal untuk membuka di emulator (atau npx expo run:android jika ingin langsung build development client lokal di Mac).
+
+# Token
+openssl rand -base64 32
