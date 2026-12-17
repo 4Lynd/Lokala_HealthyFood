@@ -439,15 +439,14 @@ export default function PackageDetailCheckoutPage() {
                 const watched = watchedDays[index];
                 const isSelected = Boolean(watched?.selected);
                 const dayErr = errors.days?.[index];
-                const primaryDay = dayMeta.lunch ?? dayMeta.dinner;
-                const primaryPhoto =
-                  dayMeta.lunch?.imagePath ?? dayMeta.dinner?.imagePath ?? null;
-                const sessionBadge =
-                  dayMeta.lunch && dayMeta.dinner
-                    ? 'Lunch & Dinner'
-                    : dayMeta.lunch
-                      ? 'Lunch'
-                      : 'Dinner';
+                const sessionMenus = [
+                  dayMeta.lunch
+                    ? { key: 'LUNCH' as const, badge: 'Lunch', data: dayMeta.lunch }
+                    : null,
+                  dayMeta.dinner
+                    ? { key: 'DINNER' as const, badge: 'Dinner', data: dayMeta.dinner }
+                    : null,
+                ].filter((s): s is NonNullable<typeof s> => s !== null);
 
                 return (
                   <div
@@ -458,8 +457,8 @@ export default function PackageDetailCheckoutPage() {
                         : 'border-slate-200 bg-white'
                     }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <label className="flex flex-1 cursor-pointer items-start gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <label className="flex cursor-pointer items-center gap-3">
                         <input
                           type="checkbox"
                           {...register(`days.${index}.selected`, {
@@ -474,47 +473,11 @@ export default function PackageDetailCheckoutPage() {
                               }
                             },
                           })}
-                          className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                          className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
                         />
-                        {primaryPhoto && (
-                          <img
-                            src={menuPhotoUrl(primaryPhoto) ?? ''}
-                            alt={primaryDay?.menuName ?? formatDayOfWeek(dayMeta.dayOfWeek)}
-                            className="h-16 w-16 shrink-0 rounded-lg object-cover"
-                          />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-slate-900">
-                              {formatDayOfWeek(dayMeta.dayOfWeek)}
-                            </span>
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                              {sessionBadge}
-                            </span>
-                          </div>
-                          {primaryDay && (
-                            <>
-                              <p className="mt-0.5 text-sm text-slate-800">{primaryDay.menuName}</p>
-                              {primaryDay.description && (
-                                <p className="mt-0.5 text-xs text-slate-500">
-                                  {primaryDay.description}
-                                </p>
-                              )}
-                              {primaryDay.packageItems.length > 0 && (
-                                <ul className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-slate-600">
-                                  {primaryDay.packageItems.map((item) => (
-                                    <li
-                                      key={item.id}
-                                      className="rounded border border-slate-200 bg-white px-2 py-0.5"
-                                    >
-                                      {item.menuItemName}
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
-                            </>
-                          )}
-                        </div>
+                        <span className="font-semibold text-slate-900">
+                          {formatDayOfWeek(dayMeta.dayOfWeek)}
+                        </span>
                       </label>
 
                       <div className="text-right text-xs font-medium text-emerald-700">
@@ -522,6 +485,54 @@ export default function PackageDetailCheckoutPage() {
                           Termasuk Paket
                         </span>
                       </div>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {sessionMenus.map((session) => (
+                        <div
+                          key={session.key}
+                          className="flex items-start gap-3 rounded-lg border border-slate-200/80 bg-white/90 p-3"
+                        >
+                          {session.data.imagePath && (
+                            <img
+                              src={menuPhotoUrl(session.data.imagePath) ?? ''}
+                              alt={session.data.menuName}
+                              className="h-14 w-14 shrink-0 rounded-md object-cover"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <span
+                              className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                session.key === 'LUNCH'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : 'bg-indigo-50 text-indigo-800'
+                              }`}
+                            >
+                              {session.badge}
+                            </span>
+                            <p className="mt-1 text-sm font-medium text-slate-900">
+                              {session.data.menuName}
+                            </p>
+                            {session.data.description && (
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                {session.data.description}
+                              </p>
+                            )}
+                            {session.data.packageItems.length > 0 && (
+                              <ul className="mt-1.5 flex flex-wrap gap-1 text-[11px] text-slate-600">
+                                {session.data.packageItems.map((item) => (
+                                  <li
+                                    key={item.id}
+                                    className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5"
+                                  >
+                                    {item.menuItemName}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        </div>
+                      ))}
                     </div>
 
                     {isSelected && (
