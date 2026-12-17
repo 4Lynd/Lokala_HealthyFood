@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -35,6 +35,7 @@ import {
   type Coordinates,
 } from '@/components/google-map-picker';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
@@ -1106,14 +1107,22 @@ export default function AdminSettingsPage() {
               <label htmlFor="zone-sector" className="block text-sm font-semibold text-foreground">
                 Sektor Zona Mata Angin
               </label>
-              <select
-                id="zone-sector"
-                {...scheduleForm.register('zoneSectorCount')}
-                className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
-              >
-                <option value="4">4 Sektor (Utara, Timur, Selatan, Barat)</option>
-                <option value="8">8 Sektor (U, TL, T, TG, S, BD, B, BL)</option>
-              </select>
+              <Controller
+                control={scheduleForm.control}
+                name="zoneSectorCount"
+                render={({ field }) => (
+                  <Select
+                    id="zone-sector"
+                    value={field.value}
+                    onChange={field.onChange}
+                    options={[
+                      { value: '4', label: '4 Sektor (Utara, Timur, Selatan, Barat)' },
+                      { value: '8', label: '8 Sektor (U, TL, T, TG, S, BD, B, BL)' },
+                    ]}
+                    className="mt-1.5"
+                  />
+                )}
+              />
               <p className="mt-1 text-xs text-muted-foreground">
                 Dipakai pada perhitungan sweep arah mata angin dari titik dapur.
               </p>

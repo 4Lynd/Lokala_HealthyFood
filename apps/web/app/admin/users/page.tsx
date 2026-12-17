@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -11,6 +11,7 @@ import {
 } from '@lokala/shared';
 import { useAuth } from '@/app/providers';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
@@ -252,11 +253,10 @@ export default function AdminUsersAndAuditPage() {
                   >
                     Filter Peran
                   </label>
-                  <select
+                  <Select
                     id="filter-user-role"
                     value={roleFilter}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       if (
                         val === '' ||
                         val === 'ADMIN' ||
@@ -267,15 +267,15 @@ export default function AdminUsersAndAuditPage() {
                         setRoleFilter(val);
                       }
                     }}
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3.5 py-2 text-sm text-foreground"
-                  >
-                    <option value="">Semua Peran</option>
-                    {ALL_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r} — {formatUserRole(r)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: 'Semua Peran' },
+                      ...ALL_ROLES.map((r) => ({
+                        value: r,
+                        label: `${r} — ${formatUserRole(r)}`,
+                      })),
+                    ]}
+                    className="mt-1"
+                  />
                 </div>
 
                 <div>
@@ -285,21 +285,21 @@ export default function AdminUsersAndAuditPage() {
                   >
                     Status Akun
                   </label>
-                  <select
+                  <Select
                     id="filter-user-active"
                     value={activeFilter}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       if (val === '' || val === 'true' || val === 'false') {
                         setActiveFilter(val);
                       }
                     }}
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3.5 py-2 text-sm text-foreground"
-                  >
-                    <option value="">Semua Status</option>
-                    <option value="true">Aktif</option>
-                    <option value="false">Nonaktif</option>
-                  </select>
+                    options={[
+                      { value: '', label: 'Semua Status' },
+                      { value: 'true', label: 'Aktif' },
+                      { value: 'false', label: 'Nonaktif' },
+                    ]}
+                    className="mt-1"
+                  />
                 </div>
               </div>
 
@@ -360,17 +360,22 @@ export default function AdminUsersAndAuditPage() {
                     >
                       Peran Akun
                     </label>
-                    <select
-                      id="new-user-role"
-                      {...createForm.register('role')}
-                      className="mt-1 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
-                    >
-                      {ALL_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r} — {formatUserRole(r)}
-                        </option>
-                      ))}
-                    </select>
+                    <Controller
+                      control={createForm.control}
+                      name="role"
+                      render={({ field }) => (
+                        <Select
+                          id="new-user-role"
+                          value={field.value}
+                          onChange={field.onChange}
+                          options={ALL_ROLES.map((r) => ({
+                            value: r,
+                            label: `${r} — ${formatUserRole(r)}`,
+                          }))}
+                          className="mt-1"
+                        />
+                      )}
+                    />
                   </div>
 
                   <div>
@@ -472,11 +477,11 @@ export default function AdminUsersAndAuditPage() {
                           <label htmlFor={`role-${item.id}`} className="sr-only">
                             Ubah peran untuk {item.email}
                           </label>
-                          <select
+                          <Select
                             id={`role-${item.id}`}
+                            ariaLabel={`Ubah peran untuk ${item.email}`}
                             value={selectedRole}
-                            onChange={(e) => {
-                              const v = e.target.value;
+                            onChange={(v) => {
                               if (
                                 v === 'ADMIN' ||
                                 v === 'CHEF' ||
@@ -486,14 +491,12 @@ export default function AdminUsersAndAuditPage() {
                                 setRoleDrafts((prev) => ({ ...prev, [item.id]: v }));
                               }
                             }}
-                            className="min-h-[42px] rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-foreground"
-                          >
-                            {ALL_ROLES.map((r) => (
-                              <option key={r} value={r}>
-                                {r}
-                              </option>
-                            ))}
-                          </select>
+                            options={ALL_ROLES.map((r) => ({
+                              value: r,
+                              label: r,
+                            }))}
+                            className="min-w-[120px]"
+                          />
 
                           {selectedRole !== item.role && (
                             <Button
@@ -586,18 +589,16 @@ export default function AdminUsersAndAuditPage() {
                   >
                     Tipe Entitas
                   </label>
-                  <select
+                  <Select
                     id="audit-entity-filter"
                     value={entityTypeFilter}
-                    onChange={(e) => setEntityTypeFilter(e.target.value)}
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3.5 py-2 text-sm text-foreground"
-                  >
-                    {AUDIT_ENTITY_TYPES.map((et) => (
-                      <option key={et || 'ALL'} value={et}>
-                        {et || 'Semua Entitas'}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setEntityTypeFilter}
+                    options={AUDIT_ENTITY_TYPES.map((et) => ({
+                      value: et,
+                      label: et || 'Semua Entitas',
+                    }))}
+                    className="mt-1"
+                  />
                 </div>
 
                 <div>
@@ -607,16 +608,17 @@ export default function AdminUsersAndAuditPage() {
                   >
                     Jumlah Baris Terbaru
                   </label>
-                  <select
+                  <Select
                     id="audit-limit"
-                    value={auditLimit}
-                    onChange={(e) => setAuditLimit(Number(e.target.value))}
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3.5 py-2 text-sm text-foreground"
-                  >
-                    <option value={25}>25 entri terbaru</option>
-                    <option value={50}>50 entri terbaru</option>
-                    <option value={100}>100 entri terbaru</option>
-                  </select>
+                    value={String(auditLimit)}
+                    onChange={(val) => setAuditLimit(Number(val))}
+                    options={[
+                      { value: '25', label: '25 entri terbaru' },
+                      { value: '50', label: '50 entri terbaru' },
+                      { value: '100', label: '100 entri terbaru' },
+                    ]}
+                    className="mt-1"
+                  />
                 </div>
               </div>
 

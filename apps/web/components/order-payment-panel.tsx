@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { PayRequestSchema, type PayRequestInput, type PayResponse } from '@lokala/shared';
+import { Select } from '@/components/ui/select';
 import { apiClient, type paths } from '@/lib/api-client';
 import {
   extractApiError,
@@ -77,6 +78,7 @@ export function OrderPaymentPanel({
 
   const {
     register,
+    control,
     watch,
     handleSubmit,
     formState: { errors },
@@ -266,20 +268,22 @@ export function OrderPaymentPanel({
 
           {selectedMethod === 'VA' && (
             <div>
-              <label htmlFor="va-bank" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="va-bank" className="block text-xs font-medium text-foreground">
                 Pilih Bank Virtual Account
               </label>
-              <select
-                id="va-bank"
-                {...register('bank')}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none sm:max-w-xs"
-              >
-                {VA_BANKS.map((bank) => (
-                  <option key={bank.value} value={bank.value}>
-                    {bank.label}
-                  </option>
-                ))}
-              </select>
+              <Controller
+                control={control}
+                name="bank"
+                render={({ field }) => (
+                  <Select
+                    id="va-bank"
+                    value={field.value ?? 'bca'}
+                    onChange={field.onChange}
+                    options={VA_BANKS}
+                    className="mt-1.5 sm:max-w-xs"
+                  />
+                )}
+              />
               {errors.bank && (
                 <p className="mt-1 text-xs text-red-600">{errors.bank.message}</p>
               )}

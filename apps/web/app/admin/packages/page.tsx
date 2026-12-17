@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useFieldArray, useForm } from 'react-hook-form';
+import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { jakartaDateTimeToUtc, orderDayDateString, type MealSlot } from '@lokala/shared';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { AdminSingleMenusSection } from '@/components/admin-single-menus-section';
@@ -712,14 +713,22 @@ export default function AdminPackagesPage() {
                 >
                   Template Menu Awal
                 </label>
-                <select
-                  id="create-seed-mode"
-                  {...createForm.register('seedMode')}
-                  className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
-                >
-                  <option value="full_week">12 Sesi Lengkap (Senin–Sabtu)</option>
-                  <option value="single_slot">1 Sesi Awal (Senin Siang)</option>
-                </select>
+                <Controller
+                  control={createForm.control}
+                  name="seedMode"
+                  render={({ field }) => (
+                    <Select
+                      id="create-seed-mode"
+                      value={field.value}
+                      onChange={field.onChange}
+                      options={[
+                        { value: 'full_week', label: '12 Sesi Lengkap (Senin–Sabtu)' },
+                        { value: 'single_slot', label: '1 Sesi Awal (Senin Siang)' },
+                      ]}
+                      className="mt-1.5"
+                    />
+                  )}
+                />
               </div>
             </div>
 

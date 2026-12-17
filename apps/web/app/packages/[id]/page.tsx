@@ -20,17 +20,19 @@ import {
   extractApiError,
   formatDayOfWeek,
   formatJakartaDate,
-  formatMealSlot,
   formatRupiah,
   formatRupiahDecimal,
   menuPhotoUrl,
 } from '@/lib/format';
 import { useAuth } from '../../providers';
 
-const CheckoutSlotFormSchema = z.object({
+const CheckoutDayFormSchema = z.object({
   dayOfWeek: z.number().int().min(1).max(6),
-  mealSlot: z.enum(['LUNCH', 'DINNER']),
+  hasLunch: z.boolean(),
+  hasDinner: z.boolean(),
   selected: z.boolean(),
+  lunchSelected: z.boolean(),
+  dinnerSelected: z.boolean(),
   quantity: z
     .number({ invalid_type_error: 'Jumlah box harus berupa angka' })
     .int('Jumlah box harus bilangan bulat')
@@ -44,11 +46,32 @@ const CheckoutSlotFormSchema = z.object({
 
 const CheckoutFormSchema = z
   .object({
-    slots: z.array(CheckoutSlotFormSchema),
+    days: z.array(CheckoutDayFormSchema),
   })
-  .refine((data) => data.slots.some((s) => s.selected), {
-    message: 'Minimal satu hari dan sesi harus dipilih',
-    path: ['slots'],
+  .superRefine((data, ctx) => {
+    let hasAnySession = false;
+    data.days.forEach((day, index) => {
+      if (!day.selected) return;
+      const lunchActive = day.hasLunch && day.lunchSelected;
+      const dinnerActive = day.hasDinner && day.dinnerSelected;
+      if (!lunchActive && !dinnerActive) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Pilih minimal satu sesi (Lunch atau Dinner)',
+          path: ['days', index, 'lunchSelected'],
+        });
+        return;
+      }
+      hasAnySession = true;
+    });
+
+    if (!hasAnySession) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Minimal satu hari dan sesi harus dipilih',
+        path: ['days'],
+      });
+    }
   });
 
 type CheckoutFormValues = z.infer<typeof CheckoutFormSchema>;
@@ -84,35 +107,50 @@ export default function PackageDetailCheckoutPage() {
     return packagesQuery.data.find((p) => p.id === packageId) ?? null;
   }, [packagesQuery.data, packageId]);
 
-  // Satu baris unik per (dayOfWeek 1-6, mealSlot LUNCH/DINNER) sehingga sesi duplikat mustahil dipilih.
-  const sortedPackageDays = useMemo(() => {
+  // Kelompokkan sesi menjadi 1 kartu per hari (Senin-Sabtu).
+  const groupedDays = useMemo(() => {
     if (!pkg) return [];
-    const slotOrder: Record<MealSlot, number> = { LUNCH: 0, DINNER: 1 };
-    return [...pkg.packageDays]
-      .filter((d) => d.dayOfWeek >= 1 && d.dayOfWeek <= 6)
-      .sort((a, b) => {
-        if (a.dayOfWeek !== b.dayOfWeek) return a.dayOfWeek - b.dayOfWeek;
-        return slotOrder[a.mealSlot] - slotOrder[b.mealSlot];
-      });
+    type PackageDayItem = (typeof pkg.packageDays)[number];
+    const dayMap = new Map<number, { lunch?: PackageDayItem; dinner?: PackageDayItem }>();
+
+    for (const d of pkg.packageDays) {
+      if (d.dayOfWeek < 1 || d.dayOfWeek > 6) continue;
+      const entry = dayMap.get(d.dayOfWeek) ?? {};
+      if (d.mealSlot === 'LUNCH') entry.lunch = d;
+      if (d.mealSlot === 'DINNER') entry.dinner = d;
+      dayMap.set(d.dayOfWeek, entry);
+    }
+
+    return Array.from(dayMap.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([dayOfWeek, pair]) => ({
+        dayOfWeek,
+        lunch: pair.lunch ?? null,
+        dinner: pair.dinner ?? null,
+      }));
   }, [pkg]);
 
   const formValues = useMemo<CheckoutFormValues>(
     () => ({
-      slots: sortedPackageDays.map((day) => ({
+      days: groupedDays.map((day) => ({
         dayOfWeek: day.dayOfWeek,
-        mealSlot: day.mealSlot,
+        hasLunch: Boolean(day.lunch),
+        hasDinner: Boolean(day.dinner),
         selected: false,
+        lunchSelected: Boolean(day.lunch),
+        dinnerSelected: Boolean(day.dinner),
         quantity: 1,
         note: '',
       })),
     }),
-    [sortedPackageDays],
+    [groupedDays],
   );
 
   const {
     control,
     register,
     watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<CheckoutFormValues>({
@@ -122,14 +160,40 @@ export default function PackageDetailCheckoutPage() {
 
   const { fields } = useFieldArray({
     control,
-    name: 'slots',
+    name: 'days',
   });
 
-  const watchedSlots = watch('slots');
+  const watchedDays = watch('days');
 
   const checkoutMutation = useMutation({
     mutationFn: async (values: CheckoutFormValues) => {
-      const selectedSlots = values.slots.filter((s) => s.selected);
+      const selectedSlots: Array<{
+        dayOfWeek: number;
+        mealSlot: MealSlot;
+        quantity: number;
+        note?: string;
+      }> = [];
+
+      for (const day of values.days) {
+        if (!day.selected) continue;
+        if (day.hasLunch && day.lunchSelected) {
+          selectedSlots.push({
+            dayOfWeek: day.dayOfWeek,
+            mealSlot: 'LUNCH',
+            quantity: day.quantity,
+            note: day.note,
+          });
+        }
+        if (day.hasDinner && day.dinnerSelected) {
+          selectedSlots.push({
+            dayOfWeek: day.dayOfWeek,
+            mealSlot: 'DINNER',
+            quantity: day.quantity,
+            note: day.note,
+          });
+        }
+      }
+
       const orderPayload = OrderCreateSchema.parse({
         weeklyPackageId: packageId,
         days: selectedSlots.map((s) => ({
@@ -264,11 +328,21 @@ export default function PackageDetailCheckoutPage() {
   const packagePhotoSrc = menuPhotoUrl(pkg.imagePath);
   const perSessionExact =
     pkg.price > 0 ? Math.round((pkg.price / 12) * 100) / 100 : 0;
-  const selectedSlots = watchedSlots.filter((s) => s.selected);
-  const totalSelectedBoxes = selectedSlots.reduce(
-    (acc, s) => acc + (Number.isFinite(s.quantity) ? s.quantity : 1),
-    0,
-  );
+  const selectedSessionCount = watchedDays.reduce((acc, day) => {
+    if (!day.selected) return acc;
+    let count = 0;
+    if (day.hasLunch && day.lunchSelected) count += 1;
+    if (day.hasDinner && day.dinnerSelected) count += 1;
+    return acc + count;
+  }, 0);
+  const totalSelectedBoxes = watchedDays.reduce((acc, day) => {
+    if (!day.selected) return acc;
+    let count = 0;
+    if (day.hasLunch && day.lunchSelected) count += 1;
+    if (day.hasDinner && day.dinnerSelected) count += 1;
+    const qty = Number.isFinite(day.quantity) ? day.quantity : 1;
+    return acc + count * qty;
+  }, 0);
   const estimatedFoodTotal = Math.round(perSessionExact * totalSelectedBoxes);
 
   return (
@@ -353,17 +427,27 @@ export default function PackageDetailCheckoutPage() {
             Total harga dan ongkos kirim per sesi dihitung oleh server saat checkout.
           </p>
 
-          {sortedPackageDays.length === 0 ? (
+          {groupedDays.length === 0 ? (
             <p className="mt-4 text-sm text-slate-600">
               Paket ini belum memiliki jadwal hari/sesi yang tersedia.
             </p>
           ) : (
             <div className="mt-4 space-y-3">
               {fields.map((field, index) => {
-                const dayMeta = sortedPackageDays[index];
+                const dayMeta = groupedDays[index];
                 if (!dayMeta) return null;
-                const isSelected = Boolean(watchedSlots[index]?.selected);
-                const slotErr = errors.slots?.[index];
+                const watched = watchedDays[index];
+                const isSelected = Boolean(watched?.selected);
+                const dayErr = errors.days?.[index];
+                const primaryDay = dayMeta.lunch ?? dayMeta.dinner;
+                const primaryPhoto =
+                  dayMeta.lunch?.imagePath ?? dayMeta.dinner?.imagePath ?? null;
+                const sessionBadge =
+                  dayMeta.lunch && dayMeta.dinner
+                    ? 'Lunch & Dinner'
+                    : dayMeta.lunch
+                      ? 'Lunch'
+                      : 'Dinner';
 
                 return (
                   <div
@@ -375,43 +459,60 @@ export default function PackageDetailCheckoutPage() {
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <label className="flex cursor-pointer items-start gap-3">
+                      <label className="flex flex-1 cursor-pointer items-start gap-3">
                         <input
                           type="checkbox"
-                          {...register(`slots.${index}.selected`)}
+                          {...register(`days.${index}.selected`, {
+                            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+                              if (e.target.checked) {
+                                if (dayMeta.lunch) {
+                                  setValue(`days.${index}.lunchSelected`, true);
+                                }
+                                if (dayMeta.dinner) {
+                                  setValue(`days.${index}.dinnerSelected`, true);
+                                }
+                              }
+                            },
+                          })}
                           className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
                         />
-                        {dayMeta.imagePath && (
+                        {primaryPhoto && (
                           <img
-                            src={menuPhotoUrl(dayMeta.imagePath) ?? ''}
-                            alt={dayMeta.menuName}
+                            src={menuPhotoUrl(primaryPhoto) ?? ''}
+                            alt={primaryDay?.menuName ?? formatDayOfWeek(dayMeta.dayOfWeek)}
                             className="h-16 w-16 shrink-0 rounded-lg object-cover"
                           />
                         )}
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-slate-900">
                               {formatDayOfWeek(dayMeta.dayOfWeek)}
                             </span>
                             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                              {formatMealSlot(dayMeta.mealSlot)}
+                              {sessionBadge}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-sm text-slate-800">{dayMeta.menuName}</p>
-                          {dayMeta.description && (
-                            <p className="mt-0.5 text-xs text-slate-500">{dayMeta.description}</p>
-                          )}
-                          {dayMeta.packageItems.length > 0 && (
-                            <ul className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-slate-600">
-                              {dayMeta.packageItems.map((item) => (
-                                <li
-                                  key={item.id}
-                                  className="rounded border border-slate-200 bg-white px-2 py-0.5"
-                                >
-                                  {item.menuItemName}
-                                </li>
-                              ))}
-                            </ul>
+                          {primaryDay && (
+                            <>
+                              <p className="mt-0.5 text-sm text-slate-800">{primaryDay.menuName}</p>
+                              {primaryDay.description && (
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  {primaryDay.description}
+                                </p>
+                              )}
+                              {primaryDay.packageItems.length > 0 && (
+                                <ul className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-slate-600">
+                                  {primaryDay.packageItems.map((item) => (
+                                    <li
+                                      key={item.id}
+                                      className="rounded border border-slate-200 bg-white px-2 py-0.5"
+                                    >
+                                      {item.menuItemName}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </>
                           )}
                         </div>
                       </label>
@@ -424,49 +525,77 @@ export default function PackageDetailCheckoutPage() {
                     </div>
 
                     {isSelected && (
-                      <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200/80 pt-3 sm:grid-cols-3">
-                        <div>
-                          <label
-                            htmlFor={`qty-${index}`}
-                            className="block text-xs font-medium text-slate-700"
-                          >
-                            Jumlah Box (1–{ORDER_DAY_MAX_QUANTITY})
-                          </label>
-                          <input
-                            id={`qty-${index}`}
-                            type="number"
-                            min={1}
-                            max={ORDER_DAY_MAX_QUANTITY}
-                            {...register(`slots.${index}.quantity`, {
-                              valueAsNumber: true,
-                            })}
-                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
-                          />
-                          {slotErr?.quantity && (
-                            <p className="mt-1 text-xs text-red-600">
-                              {slotErr.quantity.message}
-                            </p>
+                      <div className="mt-4 space-y-3 border-t border-slate-200/80 pt-3">
+                        <div className="flex items-center gap-6">
+                          {dayMeta.lunch && (
+                            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800">
+                              <input
+                                type="checkbox"
+                                {...register(`days.${index}.lunchSelected`)}
+                                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                              />
+                              <span>Lunch</span>
+                            </label>
+                          )}
+                          {dayMeta.dinner && (
+                            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800">
+                              <input
+                                type="checkbox"
+                                {...register(`days.${index}.dinnerSelected`)}
+                                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                              />
+                              <span>Dinner</span>
+                            </label>
                           )}
                         </div>
+                        {dayErr?.lunchSelected?.message && (
+                          <p className="text-xs text-red-600">{dayErr.lunchSelected.message}</p>
+                        )}
 
-                        <div className="sm:col-span-2">
-                          <label
-                            htmlFor={`note-${index}`}
-                            className="block text-xs font-medium text-slate-700"
-                          >
-                            Catatan Khusus Sesi Ini (opsional, maks 200 karakter)
-                          </label>
-                          <input
-                            id={`note-${index}`}
-                            type="text"
-                            maxLength={200}
-                            placeholder="Contoh: Tanpa kacang, tidak pedas"
-                            {...register(`slots.${index}.note`)}
-                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
-                          />
-                          {slotErr?.note && (
-                            <p className="mt-1 text-xs text-red-600">{slotErr.note.message}</p>
-                          )}
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div>
+                            <label
+                              htmlFor={`qty-${index}`}
+                              className="block text-xs font-medium text-slate-700"
+                            >
+                              Jumlah Box (1–{ORDER_DAY_MAX_QUANTITY})
+                            </label>
+                            <input
+                              id={`qty-${index}`}
+                              type="number"
+                              min={1}
+                              max={ORDER_DAY_MAX_QUANTITY}
+                              {...register(`days.${index}.quantity`, {
+                                valueAsNumber: true,
+                              })}
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
+                            />
+                            {dayErr?.quantity && (
+                              <p className="mt-1 text-xs text-red-600">
+                                {dayErr.quantity.message}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label
+                              htmlFor={`note-${index}`}
+                              className="block text-xs font-medium text-slate-700"
+                            >
+                              Catatan Khusus (opsional, maks 200 karakter)
+                            </label>
+                            <input
+                              id={`note-${index}`}
+                              type="text"
+                              maxLength={200}
+                              placeholder="Contoh: Tanpa kacang, tidak pedas"
+                              {...register(`days.${index}.note`)}
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-600 focus:outline-none"
+                            />
+                            {dayErr?.note && (
+                              <p className="mt-1 text-xs text-red-600">{dayErr.note.message}</p>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -476,23 +605,23 @@ export default function PackageDetailCheckoutPage() {
             </div>
           )}
 
-          {errors.slots?.root?.message && (
+          {errors.days?.root?.message && (
             <p role="alert" className="mt-3 text-sm text-red-600">
-              {errors.slots.root.message}
+              {errors.days.root.message}
             </p>
           )}
-          {typeof errors.slots?.message === 'string' && (
+          {typeof errors.days?.message === 'string' && (
             <p role="alert" className="mt-3 text-sm text-red-600">
-              {errors.slots.message}
+              {errors.days.message}
             </p>
           )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="space-y-1 text-xs text-slate-600">
-            {selectedSlots.length > 0 ? (
+            {selectedSessionCount > 0 ? (
               <p className="text-sm font-semibold text-slate-900">
-                Estimasi Makanan ({selectedSlots.length} sesi, {totalSelectedBoxes} box):{' '}
+                Estimasi Makanan ({selectedSessionCount} sesi, {totalSelectedBoxes} box):{' '}
                 <span className="text-emerald-700">{formatRupiah(estimatedFoodTotal)}</span>
               </p>
             ) : (
@@ -507,7 +636,7 @@ export default function PackageDetailCheckoutPage() {
           </div>
           <button
             type="submit"
-            disabled={checkoutMutation.isPending || sortedPackageDays.length === 0}
+            disabled={checkoutMutation.isPending || groupedDays.length === 0}
             className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
           >
             {checkoutMutation.isPending ? 'Membuat Pesanan...' : 'Buat Pesanan'}

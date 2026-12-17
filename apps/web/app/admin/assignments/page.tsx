@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MealSlot } from '@lokala/shared';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { apiClient } from '@/lib/api-client';
@@ -166,21 +167,21 @@ export default function AdminAssignmentsPage() {
               <label htmlFor="assign-slot" className="block text-xs font-semibold text-foreground">
                 Filter / Target Sesi
               </label>
-              <select
+              <Select
                 id="assign-slot"
                 value={slotFilter}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === '' || v === 'LUNCH' || v === 'DINNER') {
-                    setSlotFilter(v);
+                onChange={(val) => {
+                  if (val === '' || val === 'LUNCH' || val === 'DINNER') {
+                    setSlotFilter(val);
                   }
                 }}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-border bg-card px-3.5 py-2 text-sm text-foreground"
-              >
-                <option value="">Kedua Sesi (LUNCH &amp; DINNER)</option>
-                <option value="LUNCH">Makan Siang (LUNCH)</option>
-                <option value="DINNER">Makan Malam (DINNER)</option>
-              </select>
+                options={[
+                  { value: '', label: 'Kedua Sesi (LUNCH & DINNER)' },
+                  { value: 'LUNCH', label: 'Makan Siang (LUNCH)' },
+                  { value: 'DINNER', label: 'Makan Malam (DINNER)' },
+                ]}
+                className="mt-1"
+              />
             </div>
           </div>
 
@@ -388,23 +389,22 @@ export default function AdminAssignmentsPage() {
                             >
                               Pilih kurir untuk {item.customerEmail}
                             </label>
-                            <select
+                            <Select
                               id={`select-courier-${item.id}`}
+                              ariaLabel={`Pilih kurir untuk ${item.customerEmail}`}
                               value={selectedCourierId}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 setDraftCouriers((prev) => ({
                                   ...prev,
-                                  [item.orderDayId]: e.target.value,
+                                  [item.orderDayId]: val,
                                 }))
                               }
-                              className="min-h-[44px] rounded-xl border border-border bg-background px-3.5 py-2 text-sm text-foreground"
-                            >
-                              {activeCouriers.map((courier) => (
-                                <option key={courier.id} value={courier.id}>
-                                  {courier.email}
-                                </option>
-                              ))}
-                            </select>
+                              options={activeCouriers.map((courier) => ({
+                                value: courier.id,
+                                label: courier.email,
+                              }))}
+                              className="min-w-[200px]"
+                            />
 
                             <Button
                               type="button"
