@@ -31,7 +31,7 @@ export function buttonVariants({
   className?: string;
 } = {}): string {
   return [
-    'inline-flex items-center justify-center rounded-pill font-semibold transition-colors no-underline hover:no-underline disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex items-center justify-center rounded-pill font-semibold transition-all duration-200 active:scale-[0.97] no-underline hover:no-underline disabled:pointer-events-none disabled:opacity-50',
     VARIANT_CLASSES[variant],
     SIZE_CLASSES[size],
     className,

@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
 import { orderDayDateString } from '@lokala/shared';
+import { SPRING_TAB, TabPanelTransition } from '@/components/motion/primitives';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
@@ -181,16 +183,24 @@ export default function AdminRefundsPage() {
               onClick={() => setStatusFilter(tab.value)}
               className={
                 active
-                  ? 'inline-flex min-h-[44px] items-center gap-2 rounded-pill border-2 border-primary bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground'
-                  : 'inline-flex min-h-[44px] items-center gap-2 rounded-pill border-2 border-primary bg-card px-4 py-2 text-sm font-semibold text-primary hover:bg-pill/60'
+                  ? 'relative inline-flex min-h-[44px] items-center gap-2 rounded-pill border-2 border-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors'
+                  : 'relative inline-flex min-h-[44px] items-center gap-2 rounded-pill border-2 border-primary bg-card px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-pill/60'
               }
             >
-              <span>{tab.label}</span>
+              {active && (
+                <motion.span
+                  layoutId="admin-refunds-tab-indicator"
+                  transition={SPRING_TAB}
+                  className="absolute inset-0 rounded-pill bg-primary"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">{tab.label}</span>
               <span
                 className={
                   active
-                    ? 'rounded-pill bg-card px-2 py-0.5 text-xs font-bold text-primary'
-                    : 'rounded-pill bg-pill px-2 py-0.5 text-xs font-bold text-pill-foreground'
+                    ? 'relative z-10 rounded-pill bg-card px-2 py-0.5 text-xs font-bold text-primary'
+                    : 'relative z-10 rounded-pill bg-pill px-2 py-0.5 text-xs font-bold text-pill-foreground'
                 }
               >
                 {count}
@@ -215,33 +225,34 @@ export default function AdminRefundsPage() {
         </div>
       )}
 
-      {refundsQuery.isLoading && (
-        <Card className="border border-border">
-          <p className="text-sm text-muted-foreground">Memuat daftar pengajuan refund...</p>
-        </Card>
-      )}
+      <TabPanelTransition tabKey={statusFilter || 'ALL'} className="space-y-4">
+        {refundsQuery.isLoading && (
+          <Card className="border border-border">
+            <p className="text-sm text-muted-foreground">Memuat daftar pengajuan refund...</p>
+          </Card>
+        )}
 
-      {refundsQuery.isError && (
-        <div
-          role="alert"
-          className="rounded-card border border-red-300 bg-red-50 p-5 text-sm font-medium text-red-900"
-        >
-          {refundsQuery.error instanceof Error
-            ? refundsQuery.error.message
-            : 'Gagal memuat daftar refund'}
-        </div>
-      )}
+        {refundsQuery.isError && (
+          <div
+            role="alert"
+            className="rounded-card border border-red-300 bg-red-50 p-5 text-sm font-medium text-red-900"
+          >
+            {refundsQuery.error instanceof Error
+              ? refundsQuery.error.message
+              : 'Gagal memuat daftar refund'}
+          </div>
+        )}
 
-      {!refundsQuery.isLoading && filteredRefunds.length === 0 && (
-        <Card className="border border-border">
-          <CardTitle className="text-xl text-primary">Tidak Ada Data Refund</CardTitle>
-          <CardDescription>
-            Belum ada pengajuan pembatalan untuk filter status yang dipilih.
-          </CardDescription>
-        </Card>
-      )}
+        {!refundsQuery.isLoading && filteredRefunds.length === 0 && (
+          <Card className="border border-border">
+            <CardTitle className="text-xl text-primary">Tidak Ada Data Refund</CardTitle>
+            <CardDescription>
+              Belum ada pengajuan pembatalan untuk filter status yang dipilih.
+            </CardDescription>
+          </Card>
+        )}
 
-      <div className="space-y-4">
+        <div className="space-y-4">
         {filteredRefunds.map((refund) => {
           const isBusy = actionMutation.isPending && activeRefundId === refund.id;
           const sessionDateWib = orderDayDateString(
@@ -449,7 +460,8 @@ export default function AdminRefundsPage() {
             </Card>
           );
         })}
-      </div>
+        </div>
+      </TabPanelTransition>
     </div>
   );
 }

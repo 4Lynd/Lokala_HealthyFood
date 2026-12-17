@@ -2,8 +2,10 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
 import type { AdminOrderStatusGroup } from '@lokala/shared';
 import { buildGoogleMapsExternalUrl } from '@/components/google-map-picker';
+import { SPRING_TAB, TabPanelTransition } from '@/components/motion/primitives';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
@@ -212,11 +214,19 @@ export default function AdminOrdersPage() {
                   onClick={() => handleTabChange(tab.id)}
                   className={
                     isActive
-                      ? 'min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors'
-                      : 'min-h-[44px] rounded-xl px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/60'
+                      ? 'relative min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors'
+                      : 'relative min-h-[44px] rounded-xl px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/60'
                   }
                 >
-                  {tab.label}
+                  {isActive && (
+                    <motion.span
+                      layoutId="admin-orders-tab-indicator"
+                      transition={SPRING_TAB}
+                      className="absolute inset-0 rounded-xl bg-primary shadow-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
                 </button>
               );
             })}
@@ -243,34 +253,35 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
-      {ordersQuery.isLoading && (
-        <Card className="border border-border">
-          <p className="text-sm text-muted-foreground">Memuat daftar pesanan pelanggan...</p>
-        </Card>
-      )}
+      <TabPanelTransition tabKey={activeTab} className="space-y-4">
+        {ordersQuery.isLoading && (
+          <Card className="border border-border">
+            <p className="text-sm text-muted-foreground">Memuat daftar pesanan pelanggan...</p>
+          </Card>
+        )}
 
-      {ordersQuery.isError && (
-        <div
-          role="alert"
-          className="rounded-card border border-red-300 bg-red-50 p-5 text-sm font-medium text-red-900"
-        >
-          {ordersQuery.error instanceof Error
-            ? ordersQuery.error.message
-            : 'Gagal memuat daftar pesanan'}
-        </div>
-      )}
+        {ordersQuery.isError && (
+          <div
+            role="alert"
+            className="rounded-card border border-red-300 bg-red-50 p-5 text-sm font-medium text-red-900"
+          >
+            {ordersQuery.error instanceof Error
+              ? ordersQuery.error.message
+              : 'Gagal memuat daftar pesanan'}
+          </div>
+        )}
 
-      {!ordersQuery.isLoading && orders.length === 0 && (
-        <Card className="border border-border">
-          <CardTitle className="text-xl text-primary">Tidak Ada Pesanan yang Cocok</CardTitle>
-          <CardDescription>
-            Belum ada pesanan untuk kombinasi filter yang dipilih. Ubah atau reset filter di atas.
-          </CardDescription>
-        </Card>
-      )}
+        {!ordersQuery.isLoading && orders.length === 0 && (
+          <Card className="border border-border">
+            <CardTitle className="text-xl text-primary">Tidak Ada Pesanan yang Cocok</CardTitle>
+            <CardDescription>
+              Belum ada pesanan untuk kombinasi filter yang dipilih. Ubah atau reset filter di atas.
+            </CardDescription>
+          </Card>
+        )}
 
-      {/* Kartu Daftar Pesanan */}
-      <div className="space-y-5">
+        {/* Kartu Daftar Pesanan */}
+        <div className="space-y-5">
         {orders.map((order) => {
           const addr = order.customerAddress;
           const addrMapsUrl = addr
@@ -495,7 +506,8 @@ export default function AdminOrdersPage() {
             </Card>
           );
         })}
-      </div>
+        </div>
+      </TabPanelTransition>
     </div>
   );
 }

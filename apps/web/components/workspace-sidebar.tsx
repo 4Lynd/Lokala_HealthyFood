@@ -3,9 +3,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { UserResponse } from '@lokala/shared';
 import { formatUserRole } from '../lib/format';
 import { BrandLogo } from './brand-logo';
+import { LOKALA_EASE, SPRING_TAB } from './motion/primitives';
 
 export type SidebarIconName =
   | 'overview'
@@ -236,6 +238,7 @@ interface SidebarContentProps {
   onLogout: () => void;
   onNavigate?: () => void;
   onCloseMobile?: () => void;
+  layoutPrefix: string;
 }
 
 function SidebarPanelContent({
@@ -245,6 +248,7 @@ function SidebarPanelContent({
   onLogout,
   onNavigate,
   onCloseMobile,
+  layoutPrefix,
 }: SidebarContentProps) {
   const navItems = getSidebarItemsForRole(user.role);
   const groupedItems = groupNavItems(navItems);
@@ -309,12 +313,22 @@ function SidebarPanelContent({
                       aria-current={active ? 'page' : undefined}
                       className={
                         active
-                          ? 'flex min-h-[44px] w-full items-center gap-3 rounded-2xl bg-primary px-3.5 py-2.5 text-sm font-semibold text-primary-foreground no-underline shadow-sm'
-                          : 'flex min-h-[44px] w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-foreground no-underline transition-colors hover:bg-muted'
+                          ? 'relative flex min-h-[44px] w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-primary-foreground no-underline'
+                          : 'relative flex min-h-[44px] w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-foreground no-underline transition-colors hover:bg-muted'
                       }
                     >
-                      <SidebarIcon name={item.icon} />
-                      <span className="truncate">{item.label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId={`${layoutPrefix}-sidebar-active`}
+                          transition={SPRING_TAB}
+                          className="absolute inset-0 rounded-2xl bg-primary shadow-sm"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10 flex min-w-0 items-center gap-3">
+                        <SidebarIcon name={item.icon} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
                     </Link>
                   </li>
                 );
@@ -450,32 +464,43 @@ export function WorkspaceSidebarLayout({
       </header>
 
       {/* Drawer Sidebar Geser di Ponsel */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <button
-            type="button"
-            aria-label="Tutup latar menu navigasi"
-            onClick={() => setMobileOpen(false)}
-            className="fixed inset-0 h-full w-full cursor-default border-0 bg-foreground/45"
-          />
-          <aside
-            id="lokala-sidebar-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Menu navigasi aplikasi"
-            className="relative z-10 flex h-full w-[284px] max-w-[85vw] flex-col border-r border-border bg-card shadow-xl"
-          >
-            <SidebarPanelContent
-              user={user}
-              pathname={pathname}
-              isLoggingOut={isLoggingOut}
-              onLogout={onLogout}
-              onNavigate={() => setMobileOpen(false)}
-              onCloseMobile={() => setMobileOpen(false)}
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <motion.button
+              type="button"
+              aria-label="Tutup latar menu navigasi"
+              onClick={() => setMobileOpen(false)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.26 }}
+              className="fixed inset-0 h-full w-full cursor-default border-0 bg-foreground/45 backdrop-blur-[1px]"
             />
-          </aside>
-        </div>
-      )}
+            <motion.aside
+              id="lokala-sidebar-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu navigasi aplikasi"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.38, ease: LOKALA_EASE }}
+              className="relative z-10 flex h-full w-[284px] max-w-[85vw] flex-col border-r border-border bg-card shadow-xl"
+            >
+              <SidebarPanelContent
+                user={user}
+                pathname={pathname}
+                isLoggingOut={isLoggingOut}
+                onLogout={onLogout}
+                onNavigate={() => setMobileOpen(false)}
+                onCloseMobile={() => setMobileOpen(false)}
+                layoutPrefix="mobile"
+              />
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Sidebar Kiri Tetap di Desktop (>= 1024px) */}
       <aside
@@ -487,6 +512,7 @@ export function WorkspaceSidebarLayout({
           pathname={pathname}
           isLoggingOut={isLoggingOut}
           onLogout={onLogout}
+          layoutPrefix="desktop"
         />
       </aside>
 

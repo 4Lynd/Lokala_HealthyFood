@@ -12,9 +12,11 @@ import {
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MotionConfig } from 'framer-motion';
 import type { UserResponse } from '@lokala/shared';
 import { BrandLogo } from '../components/brand-logo';
 import { HeaderAuthActions } from '../components/header-auth-actions';
+import { PageTransition } from '../components/motion/page-transition';
 import { WorkspaceSidebarLayout } from '../components/workspace-sidebar';
 import { siteContent } from '../content/site';
 import {
@@ -112,7 +114,7 @@ function AppShell({ children }: { children: ReactNode }) {
         onLogout={handleLogout}
         roleMismatchBanner={mismatchNode}
       >
-        {children}
+        <PageTransition>{children}</PageTransition>
       </WorkspaceSidebarLayout>
     );
   }
@@ -142,7 +144,7 @@ function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="w-full flex-1 px-5 py-8 sm:px-8 lg:px-12">
-        {children}
+        <PageTransition>{children}</PageTransition>
       </main>
     </div>
   );
@@ -244,10 +246,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthContext.Provider value={authValue}>
-        <AppShell>{children}</AppShell>
-      </AuthContext.Provider>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={authValue}>
+          <AppShell>{children}</AppShell>
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    </MotionConfig>
   );
 }

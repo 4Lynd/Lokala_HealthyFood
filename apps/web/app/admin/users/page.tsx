@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
 import {
   AdminUserCreateBodySchema,
   type AdminUserCreateInput,
   type Role,
 } from '@lokala/shared';
 import { useAuth } from '@/app/providers';
+import { SPRING_TAB, TabPanelTransition } from '@/components/motion/primitives';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { PageHeader } from '@/components/page-header';
@@ -202,25 +204,43 @@ export default function AdminUsersAndAuditPage() {
         title="Manajemen Akun & Audit Log"
         description="Kelola akun seluruh peran (Admin, Chef, Kurir, Pelanggan), reset password dengan pencabutan sesi otomatis, serta pantau jejak audit perubahan sistem."
         actions={
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih tampilan">
-            <Button
-              type="button"
-              variant={activeTab === 'users' ? 'default' : 'outline'}
-              size="sm"
-              aria-pressed={activeTab === 'users'}
-              onClick={() => setActiveTab('users')}
-            >
-              Kelola Akun Pengguna
-            </Button>
-            <Button
-              type="button"
-              variant={activeTab === 'audit' ? 'default' : 'outline'}
-              size="sm"
-              aria-pressed={activeTab === 'audit'}
-              onClick={() => setActiveTab('audit')}
-            >
-              Riwayat Audit Log
-            </Button>
+          <div
+            className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-1"
+            role="tablist"
+            aria-label="Pilih tampilan"
+          >
+            {(
+              [
+                { id: 'users', label: 'Kelola Akun Pengguna' },
+                { id: 'audit', label: 'Riwayat Audit Log' },
+              ] as const
+            ).map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={
+                    isActive
+                      ? 'relative min-h-[40px] rounded-xl px-4 py-1.5 text-sm font-semibold text-primary-foreground transition-colors'
+                      : 'relative min-h-[40px] rounded-xl px-4 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted/60'
+                  }
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="admin-users-tab-indicator"
+                      transition={SPRING_TAB}
+                      className="absolute inset-0 rounded-xl bg-primary shadow-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         }
       />
@@ -240,7 +260,8 @@ export default function AdminUsersAndAuditPage() {
         </div>
       )}
 
-      {activeTab === 'users' ? (
+      <TabPanelTransition tabKey={activeTab}>
+        {activeTab === 'users' ? (
         <div className="space-y-6">
           {/* Bar Filter & Tombol Tambah Akun */}
           <Card className="border border-border bg-muted/60">
@@ -701,6 +722,7 @@ export default function AdminUsersAndAuditPage() {
           </div>
         </div>
       )}
+      </TabPanelTransition>
     </div>
   );
 }

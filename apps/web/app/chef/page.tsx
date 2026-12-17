@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
 import type { ChefRecapSession, MealSlot } from '@lokala/shared';
+import { SPRING_TAB, TabPanelTransition } from '@/components/motion/primitives';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Badge, Card } from '@/components/ui/card';
@@ -155,55 +157,59 @@ export default function ChefOrdersPage() {
 
       {/* Pilihan Sesi Kiri (Lunch) dan Kanan (Dinner) */}
       <div className="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => setSelectedSlot('LUNCH')}
-          aria-pressed={selectedSlot === 'LUNCH'}
-          className={`flex items-center justify-between rounded-card border px-4 py-3.5 text-left transition-colors sm:px-6 ${
-            selectedSlot === 'LUNCH'
-              ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-              : 'border-border bg-card text-foreground hover:bg-muted'
-          }`}
-        >
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Sesi Siang</p>
-            <p className="font-heading text-lg font-semibold sm:text-xl">Lunch</p>
-          </div>
-          <span
-            className={`rounded-pill px-3 py-1 text-sm font-bold ${
-              selectedSlot === 'LUNCH'
-                ? 'bg-primary-foreground/20 text-primary-foreground'
-                : 'bg-pill text-pill-foreground'
-            }`}
-          >
-            {lunchSessions.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSelectedSlot('DINNER')}
-          aria-pressed={selectedSlot === 'DINNER'}
-          className={`flex items-center justify-between rounded-card border px-4 py-3.5 text-left transition-colors sm:px-6 ${
-            selectedSlot === 'DINNER'
-              ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-              : 'border-border bg-card text-foreground hover:bg-muted'
-          }`}
-        >
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Sesi Malam</p>
-            <p className="font-heading text-lg font-semibold sm:text-xl">Dinner</p>
-          </div>
-          <span
-            className={`rounded-pill px-3 py-1 text-sm font-bold ${
-              selectedSlot === 'DINNER'
-                ? 'bg-primary-foreground/20 text-primary-foreground'
-                : 'bg-pill text-pill-foreground'
-            }`}
-          >
-            {dinnerSessions.length}
-          </span>
-        </button>
+        {(
+          [
+            {
+              slot: 'LUNCH' as const,
+              sub: 'Sesi Siang',
+              title: 'Lunch',
+              count: lunchSessions.length,
+            },
+            {
+              slot: 'DINNER' as const,
+              sub: 'Sesi Malam',
+              title: 'Dinner',
+              count: dinnerSessions.length,
+            },
+          ] as const
+        ).map((item) => {
+          const isSelected = selectedSlot === item.slot;
+          return (
+            <button
+              key={item.slot}
+              type="button"
+              onClick={() => setSelectedSlot(item.slot)}
+              aria-pressed={isSelected}
+              className={`relative flex items-center justify-between rounded-card border px-4 py-3.5 text-left transition-colors sm:px-6 ${
+                isSelected
+                  ? 'border-primary text-primary-foreground shadow-sm'
+                  : 'border-border bg-card text-foreground hover:bg-muted'
+              }`}
+            >
+              {isSelected && (
+                <motion.span
+                  layoutId="chef-slot-tab-indicator"
+                  transition={SPRING_TAB}
+                  className="absolute inset-0 rounded-card bg-primary"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="relative z-10">
+                <p className="text-xs font-semibold uppercase tracking-wide opacity-80">{item.sub}</p>
+                <p className="font-heading text-lg font-semibold sm:text-xl">{item.title}</p>
+              </div>
+              <span
+                className={`relative z-10 rounded-pill px-3 py-1 text-sm font-bold ${
+                  isSelected
+                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                    : 'bg-pill text-pill-foreground'
+                }`}
+              >
+                {item.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {actionMessage && (
@@ -224,10 +230,11 @@ export default function ChefOrdersPage() {
         </div>
       )}
 
-      {recapQuery.isLoading ? (
-        <Card className="border border-border">
-          <p className="text-sm text-muted-foreground">Memuat daftar pesanan pelanggan...</p>
-        </Card>
+      <TabPanelTransition tabKey={selectedSlot}>
+        {recapQuery.isLoading ? (
+          <Card className="border border-border">
+            <p className="text-sm text-muted-foreground">Memuat daftar pesanan pelanggan...</p>
+          </Card>
       ) : recapQuery.isError ? (
         <Card className="border border-red-300 bg-red-50">
           <p className="text-sm font-medium text-red-900">
@@ -319,6 +326,7 @@ export default function ChefOrdersPage() {
           })}
         </div>
       )}
+      </TabPanelTransition>
     </div>
   );
 }

@@ -15,6 +15,7 @@
     "@lokala/design-tokens": "workspace:*",
     "@lokala/shared": "workspace:*",
     "@tanstack/react-query": "5.108.7",
+    "framer-motion": "^11.18.2",
     "next": "^14.2.7",
     "openapi-fetch": "0.17.0",
     "qrcode.react": "4.2.0",
