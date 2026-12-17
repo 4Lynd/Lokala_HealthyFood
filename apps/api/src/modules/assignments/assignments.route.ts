@@ -12,12 +12,15 @@ import {
   AssignmentListResponseSchema,
   AssignmentPatchBodySchema,
   AssignmentPatchResponseSchema,
+  DeliveryReportQuerySchema,
+  DeliveryReportResponseSchema,
   orderDayDateString,
   type MealSlot,
 } from '@lokala/shared';
 import { db } from '../../lib/db';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
+import { readProofPhoto } from '../courier/trips/proof-storage';
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
 
@@ -89,7 +92,7 @@ app.openapi(listAssignmentsRoute, async (c) => {
 
   const orderDays = await db.orderDay.findMany({
     where: {
-      status: { notIn: ['CANCELLED', 'CANCEL_PENDING'] },
+      status: { notIn: ['CANCELLED', 'CANCEL_PENDING', 'DELIVERED', 'FAILED'] },
       mealSlot: { in: sessionSlots },
       order: { status: 'PAID' },
     },
@@ -769,6 +772,231 @@ app.openapi(patchAssignmentRoute, async (c) => {
     }),
     200,
   );
+});
+
+const StopProofIdParamSchema = z.object({
+  id: z.string().min(1),
+});
+
+const deliveryReportsRoute = createRoute({
+  method: 'get',
+  path: '/admin/assignments/reports',
+  tags: ['Assignments'],
+  summary: 'Laporan pengiriman kurir (terkirim dan tidak terkirim) per tanggal (Admin)',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  request: {
+    query: DeliveryReportQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Ringkasan trip dan daftar kiriman selesai/gagal pada tanggal terpilih',
+      content: {
+        'application/json': {
+          schema: DeliveryReportResponseSchema,
+        },
+      },
+    },
+    400: jsonErrorResponse('Parameter laporan tidak valid'),
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+  },
+});
+
+// ---- GET /admin/assignments/reports?date=YYYY-MM-DD&slot=LUNCH|DINNER&courierId=...&status=DELIVERED|FAILED ----
+app.openapi(deliveryReportsRoute, async (c) => {
+  const { date: queryDate, slot: querySlot, courierId: queryCourierId, status: queryStatus } =
+    c.req.valid('query');
+  const sessionSlots: MealSlot[] = querySlot ? [querySlot] : ['LUNCH', 'DINNER'];
+  const tripDate = new Date(`${queryDate}T00:00:00Z`);
+
+  const [trips, orderDays] = await Promise.all([
+    db.trip.findMany({
+      where: {
+        date: tripDate,
+        ...(querySlot ? { mealSlot: querySlot } : {}),
+        ...(queryCourierId ? { courierId: queryCourierId } : {}),
+      },
+      include: {
+        courier: { select: { id: true, email: true, name: true } },
+        tripStops: { select: { status: true } },
+      },
+      orderBy: [{ mealSlot: 'asc' }, { completedAt: 'desc' }, { createdAt: 'asc' }],
+    }),
+    db.orderDay.findMany({
+      where: {
+        status: { in: queryStatus ? [queryStatus] : ['DELIVERED', 'FAILED'] },
+        mealSlot: { in: sessionSlots },
+        order: { status: 'PAID' },
+      },
+      include: {
+        courierAssignment: {
+          include: {
+            courier: { select: { id: true, email: true, name: true } },
+          },
+        },
+        tripStop: {
+          include: {
+            trip: {
+              include: {
+                courier: { select: { id: true, email: true, name: true } },
+              },
+            },
+          },
+        },
+        order: {
+          include: {
+            user: {
+              select: {
+                email: true,
+                name: true,
+                addresses: { where: { isDefault: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ mealSlot: 'asc' }, { updatedAt: 'desc' }],
+    }),
+  ]);
+
+  let totalDelivered = 0;
+  let totalFailed = 0;
+  let totalBoxesDelivered = 0;
+  let totalBoxesFailed = 0;
+
+  const items: Array<z.infer<typeof DeliveryReportResponseSchema>['items'][number]> = [];
+
+  for (const od of orderDays) {
+    const dayDate = orderDayDateString(od.order.weekStart, od.dayOfWeek);
+    if (dayDate !== queryDate) continue;
+
+    const stop = od.tripStop ?? null;
+    const courier = stop?.trip.courier ?? od.courierAssignment?.courier ?? null;
+    if (queryCourierId && courier?.id !== queryCourierId) {
+      continue;
+    }
+
+    const reportStatus = od.status === 'FAILED' ? ('FAILED' as const) : ('DELIVERED' as const);
+    if (reportStatus === 'DELIVERED') {
+      totalDelivered += 1;
+      totalBoxesDelivered += od.quantity;
+    } else {
+      totalFailed += 1;
+      totalBoxesFailed += od.quantity;
+    }
+
+    const defaultAddress = od.order.user.addresses[0] ?? null;
+    items.push({
+      orderDayId: od.id,
+      orderId: od.orderId,
+      stopId: stop ? stop.id : null,
+      tripId: stop ? stop.trip.id : null,
+      tripStatus: stop ? stop.trip.status : null,
+      tripCompletedAt: stop?.trip.completedAt ? stop.trip.completedAt.toISOString() : null,
+      courierId: courier ? courier.id : null,
+      courierEmail: courier ? courier.email : null,
+      courierName: courier ? courier.name : null,
+      customerEmail: od.order.user.email,
+      customerName: od.order.user.name,
+      addressLabel: defaultAddress ? defaultAddress.label : null,
+      city: defaultAddress ? defaultAddress.city : null,
+      dayOfWeek: od.dayOfWeek,
+      mealSlot: od.mealSlot,
+      quantity: od.quantity,
+      status: reportStatus,
+      stopOrder: stop ? stop.stopOrder : null,
+      deliveredAt: stop?.deliveredAt ? stop.deliveredAt.toISOString() : null,
+      failedReason: stop ? stop.failedReason : null,
+      hasProofPhoto: Boolean(stop?.proofPhotoPath),
+    });
+  }
+
+  const tripSummaries = trips.map((trip) => {
+    let deliveredStops = 0;
+    let failedStops = 0;
+    for (const s of trip.tripStops) {
+      if (s.status === 'DELIVERED') deliveredStops += 1;
+      else if (s.status === 'FAILED') failedStops += 1;
+    }
+    return {
+      id: trip.id,
+      courierId: trip.courierId,
+      courierEmail: trip.courier.email,
+      courierName: trip.courier.name,
+      mealSlot: trip.mealSlot,
+      status: trip.status,
+      selectedRoute: trip.selectedRoute,
+      startedAt: trip.startedAt ? trip.startedAt.toISOString() : null,
+      completedAt: trip.completedAt ? trip.completedAt.toISOString() : null,
+      totalStops: trip.tripStops.length,
+      deliveredStops,
+      failedStops,
+    };
+  });
+
+  const totalCompletedTrips = tripSummaries.filter((t) => t.status === 'COMPLETED').length;
+
+  return c.json(
+    DeliveryReportResponseSchema.parse({
+      date: queryDate,
+      summary: {
+        totalDelivered,
+        totalFailed,
+        totalBoxesDelivered,
+        totalBoxesFailed,
+        totalCompletedTrips,
+      },
+      trips: tripSummaries,
+      items,
+    }),
+    200,
+  );
+});
+
+const getAdminStopProofRoute = createRoute({
+  method: 'get',
+  path: '/admin/assignments/reports/stops/{id}/proof',
+  tags: ['Assignments'],
+  summary: 'Unduh foto bukti pengantaran stop untuk laporan admin',
+  security: bearerSecurity,
+  middleware: [requireAuth, requireRole('ADMIN')] as const,
+  request: {
+    params: StopProofIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'File gambar bukti pengantaran',
+      content: {
+        'image/jpeg': { schema: z.string().openapi({ format: 'binary' }) },
+        'image/png': { schema: z.string().openapi({ format: 'binary' }) },
+        'image/webp': { schema: z.string().openapi({ format: 'binary' }) },
+      },
+    },
+    401: jsonErrorResponse('Tidak terautentikasi'),
+    403: jsonErrorResponse('Akses ditolak'),
+    404: jsonErrorResponse('Foto bukti tidak ditemukan'),
+  },
+});
+
+// ---- GET /admin/assignments/reports/stops/:id/proof ----
+app.openapi(getAdminStopProofRoute, async (c) => {
+  const { id: stopId } = c.req.valid('param');
+  const stop = await db.tripStop.findUnique({
+    where: { id: stopId },
+    select: { proofPhotoPath: true },
+  });
+  if (!stop || !stop.proofPhotoPath) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Foto bukti tidak ditemukan' } }, 404);
+  }
+  const file = await readProofPhoto(stop.proofPhotoPath);
+  if (!file) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Foto bukti tidak ditemukan' } }, 404);
+  }
+  return c.body(new Uint8Array(file.bytes), 200, {
+    'Content-Type': file.type,
+    'Cache-Control': 'private, no-store',
+  });
 });
 
 export default app;

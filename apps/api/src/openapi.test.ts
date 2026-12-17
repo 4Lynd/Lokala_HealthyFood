@@ -240,6 +240,8 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       '/api/v1/admin/settings/qris': ['get', 'post'],
       '/api/v1/admin/assignments': ['get'],
       '/api/v1/admin/assignments/generate': ['post'],
+      '/api/v1/admin/assignments/reports': ['get'],
+      '/api/v1/admin/assignments/reports/stops/{id}/proof': ['get'],
       '/api/v1/admin/assignments/{id}': ['patch'],
       '/api/v1/admin/refunds': ['get', 'patch'],
       '/api/v1/admin/overview': ['get'],
@@ -285,7 +287,7 @@ describe('OpenAPI (health, auth, packages, address, orders, payments, invoice, c
       expect(actualMethods).toEqual([...methods].sort());
       operationCount += actualMethods.length;
     }
-    expect(operationCount).toBe(76);
+    expect(operationCount).toBe(78);
 
     const paymentProofGetOp = doc.paths['/api/v1/orders/{id}/payment/proof']?.get;
     expect(paymentProofGetOp?.responses?.['200']?.content?.['image/jpeg']?.schema).toEqual({

@@ -36,7 +36,7 @@ describe('Web ADMIN navigation, WIB helpers, and typed OpenAPI client flows', ()
       '/admin',
       '/admin/orders',
       '/admin/assignments',
-      '/admin/refunds',
+      // '/admin/refunds', // Disembunyikan sementara sesuai permintaan user.
       '/admin/packages',
       '/admin/settings',
       '/admin/users',

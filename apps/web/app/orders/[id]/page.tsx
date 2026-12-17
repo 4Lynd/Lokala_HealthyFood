@@ -8,11 +8,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CancelDayRequestSchema,
+  // Fitur refund/pembatalan per sesi disembunyikan sementara sesuai permintaan user.
   OrderNoteSchema,
-  type CancelDayRequestInput,
   type OrderNoteInput,
-  type RefundResponse,
 } from '@lokala/shared';
 import { OrderPaymentPanel } from '@/components/order-payment-panel';
 import { apiClient, type paths } from '@/lib/api-client';
@@ -46,18 +44,11 @@ function OrderDayRow({
 }) {
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
-  const [isCancelling, setIsCancelling] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
-  const [submittedRefund, setSubmittedRefund] = useState<RefundResponse | null>(null);
+  // Fitur refund/pembatalan per sesi disembunyikan sementara sesuai permintaan user.
 
   const noteForm = useForm<OrderNoteInput>({
     resolver: zodResolver(OrderNoteSchema),
     values: { note: day.note ?? '' },
-  });
-
-  const cancelForm = useForm<CancelDayRequestInput>({
-    resolver: zodResolver(CancelDayRequestSchema),
-    defaultValues: { reason: '' },
   });
 
   const saveNoteMutation = useMutation({
@@ -82,37 +73,13 @@ function OrderDayRow({
     },
   });
 
-  const cancelDayMutation = useMutation({
-    mutationFn: async (values: CancelDayRequestInput) => {
-      const res = await apiClient.POST('/api/v1/orders/{id}/days/{dayId}/cancel', {
-        params: { path: { id: orderId, dayId: day.id } },
-        body: { reason: values.reason?.trim() || null },
-      });
-      if (!res.data) {
-        const parsed = extractApiError(res.error, 'Gagal mengajukan pembatalan sesi');
-        throw new Error(parsed.message);
-      }
-      return res.data;
-    },
-    onSuccess: (refund) => {
-      setCancelError(null);
-      setIsCancelling(false);
-      setSubmittedRefund(refund);
-      onChanged();
-    },
-    onError: (err) => {
-      setCancelError(
-        err instanceof Error ? err.message : 'Gagal mengajukan pembatalan sesi',
-      );
-    },
-  });
-
   const canEditNote =
     day.status === 'SCHEDULED' &&
     orderStatus !== 'EXPIRED' &&
     orderStatus !== 'CANCELLED';
 
-  const canRequestCancel = orderStatus === 'PAID' && day.status === 'SCHEDULED';
+  // Fitur refund/pembatalan per sesi disembunyikan sementara sesuai permintaan user.
+  // const canRequestCancel = orderStatus === 'PAID' && day.status === 'SCHEDULED';
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4">
@@ -159,27 +126,8 @@ function OrderDayRow({
           </div>
         </div>
 
-        {canRequestCancel && !isCancelling && (
-          <button
-            type="button"
-            onClick={() => {
-              setCancelError(null);
-              setIsCancelling(true);
-            }}
-            className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
-          >
-            Ajukan Pembatalan Sesi
-          </button>
-        )}
+        {/* Fitur refund/pembatalan per sesi disembunyikan sementara sesuai permintaan user. */}
       </div>
-
-      {submittedRefund && (
-        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-          Pengajuan pembatalan tercatat di server (status: <strong>{submittedRefund.status}</strong>
-          , nilai refund server: <strong>{formatRupiah(submittedRefund.amount)}</strong>). Menunggu
-          persetujuan admin.
-        </div>
-      )}
 
       {isEditingNote && (
         <form
@@ -227,54 +175,7 @@ function OrderDayRow({
         </form>
       )}
 
-      {isCancelling && (
-        <form
-          onSubmit={cancelForm.handleSubmit((values) => cancelDayMutation.mutate(values))}
-          className="mt-3 space-y-2 border-t border-red-200 pt-3"
-          noValidate
-        >
-          <label
-            htmlFor={`cancel-reason-${day.id}`}
-            className="block text-xs font-medium text-slate-700"
-          >
-            Alasan Pembatalan Sesi (opsional, maks 500 karakter)
-          </label>
-          <textarea
-            id={`cancel-reason-${day.id}`}
-            rows={2}
-            maxLength={500}
-            placeholder="Contoh: Berhalangan hadir di rumah pada sesi ini"
-            {...cancelForm.register('reason')}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-red-600 focus:outline-none"
-          />
-          {cancelForm.formState.errors.reason && (
-            <p className="text-xs text-red-600">
-              {cancelForm.formState.errors.reason.message}
-            </p>
-          )}
-          {cancelError && (
-            <p role="alert" className="text-xs font-medium text-red-700">
-              {cancelError}
-            </p>
-          )}
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={cancelDayMutation.isPending}
-              className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-            >
-              {cancelDayMutation.isPending ? 'Mengirim Pengajuan...' : 'Konfirmasi Pengajuan Refund'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsCancelling(false)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Tutup
-            </button>
-          </div>
-        </form>
-      )}
+      {/* Form pengajuan refund/pembatalan sesi disembunyikan sementara sesuai permintaan user. */}
     </div>
   );
 }
@@ -408,8 +309,7 @@ export default function OrderDetailPage() {
         </h2>
         <p className="mt-0.5 text-xs text-slate-500">
           Seluruh harga per box dan ongkir per sesi di bawah berasal langsung dari perhitungan
-          server. Pembatalan per sesi dapat diajukan setelah pesanan lunas dan sebelum batas waktu
-          pembatalan sesi tersebut.
+          server. <strong>Tidak bisa refund/cancel setelah transaksi.</strong>
         </p>
 
         <div className="mt-4 space-y-3">

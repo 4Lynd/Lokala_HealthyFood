@@ -1,6 +1,10 @@
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PrismaClient } from '@lokala/db';
+import { DeliveryReportResponseSchema } from '@lokala/shared';
 import { hashPassword } from '../../lib/auth';
+import { PROOF_DIR, saveProofPhoto } from '../courier/trips/proof-storage';
 
 const db = new PrismaClient();
 let app: { fetch: (request: Request) => Response | Promise<Response> };
@@ -1062,6 +1066,254 @@ describe('Admin assignments (M8)', () => {
         await db.weeklyPackage.deleteMany({ where: { id: listPkg.id } });
         await db.address.deleteMany({ where: { id: createdAddress.id } });
         await db.user.deleteMany({ where: { id: { in: [withAddrUser.id, noAddrUser.id] } } });
+      }
+    });
+  });
+
+  describe('GET /admin/assignments/reports & proof photo', () => {
+    it('menolak 401 tanpa token, 403 non-admin, dan 400 tanggal tidak valid', async () => {
+      const unauth = await request('GET', '/api/v1/admin/assignments/reports?date=2026-12-28');
+      expect(unauth.status).toBe(401);
+
+      const nonAdmin = await request(
+        'GET',
+        '/api/v1/admin/assignments/reports?date=2026-12-28',
+        undefined,
+        testState.courierAccessToken
+          ? { Authorization: `Bearer ${testState.courierAccessToken}` }
+          : {},
+      );
+      expect(nonAdmin.status).toBe(403);
+
+      const badDate = await request(
+        'GET',
+        '/api/v1/admin/assignments/reports?date=28-12-2026',
+        undefined,
+        testState.adminAccessToken ? { Authorization: `Bearer ${testState.adminAccessToken}` } : {},
+      );
+      expect(badDate.status).toBe(400);
+    });
+
+    it('memindahkan kiriman DELIVERED & FAILED dari penugasan aktif ke laporan pengiriman beserta foto bukti', async () => {
+      const REPORT_DATE = '2026-12-29';
+      const customerEmail = 'assign-report-customer@example.com';
+      await cleanupEmails([customerEmail]);
+
+      const customer = await db.user.create({
+        data: {
+          email: customerEmail,
+          name: 'Pelanggan Laporan',
+          passwordHash: await hashPassword(TEST_PASSWORD),
+          role: 'USER',
+        },
+      });
+      const addr = await db.address.create({
+        data: {
+          userId: customer.id,
+          label: 'Rumah Laporan',
+          street: 'Jl. Slamet Riyadi No. 10',
+          city: 'Surakarta',
+          postalCode: '57141',
+          latitude: -7.5712,
+          longitude: 110.8221,
+          isDefault: true,
+        },
+      });
+      const pkg = await db.weeklyPackage.create({
+        data: {
+          name: 'Paket Laporan Pengiriman',
+          price: 100000,
+          weekStart: new Date('2026-12-28T00:00:00Z'),
+          weekEnd: new Date('2027-01-03T23:59:59Z'),
+          isPublished: true,
+        },
+      });
+
+      const order = await db.order.create({
+        data: {
+          userId: customer.id,
+          weeklyPackageId: pkg.id,
+          status: 'PAID',
+          totalAmount: 100000,
+          deliveryFee: 0,
+          weekStart: new Date('2026-12-28T00:00:00Z'),
+          weekEnd: new Date('2027-01-03T23:59:59Z'),
+          orderDays: {
+            create: [
+              {
+                dayOfWeek: 2,
+                mealSlot: 'LUNCH',
+                quantity: 2,
+                status: 'DELIVERED',
+                dayPrice: 50000,
+                deliveryFee: 0,
+              },
+              {
+                dayOfWeek: 2,
+                mealSlot: 'DINNER',
+                quantity: 1,
+                status: 'FAILED',
+                dayPrice: 50000,
+                deliveryFee: 0,
+              },
+            ],
+          },
+        },
+        include: { orderDays: true },
+      });
+
+      const deliveredDay = order.orderDays.find((d) => d.mealSlot === 'LUNCH');
+      const failedDay = order.orderDays.find((d) => d.mealSlot === 'DINNER');
+      expect(deliveredDay).toBeTruthy();
+      expect(failedDay).toBeTruthy();
+      if (!deliveredDay || !failedDay || !testState.courierId) return;
+
+      const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+      const savedPhotoName = await saveProofPhoto('image/jpeg', jpegBytes);
+
+      const tripLunch = await db.trip.create({
+        data: {
+          courierId: testState.courierId,
+          date: new Date(`${REPORT_DATE}T00:00:00Z`),
+          mealSlot: 'LUNCH',
+          status: 'COMPLETED',
+          selectedRoute: 'A',
+          startedAt: new Date('2026-12-29T03:30:00Z'),
+          completedAt: new Date('2026-12-29T04:15:00Z'),
+        },
+      });
+      const tripDinner = await db.trip.create({
+        data: {
+          courierId: testState.courierId,
+          date: new Date(`${REPORT_DATE}T00:00:00Z`),
+          mealSlot: 'DINNER',
+          status: 'COMPLETED',
+          selectedRoute: 'B',
+          startedAt: new Date('2026-12-29T08:30:00Z'),
+          completedAt: new Date('2026-12-29T09:10:00Z'),
+        },
+      });
+
+      const deliveredStop = await db.tripStop.create({
+        data: {
+          tripId: tripLunch.id,
+          orderDayId: deliveredDay.id,
+          stopOrder: 1,
+          status: 'DELIVERED',
+          quantity: 2,
+          proofPhotoPath: savedPhotoName,
+          deliveredAt: new Date('2026-12-29T04:10:00Z'),
+        },
+      });
+      await db.tripStop.create({
+        data: {
+          tripId: tripDinner.id,
+          orderDayId: failedDay.id,
+          stopOrder: 1,
+          status: 'FAILED',
+          failedReason: 'Rumah terkunci dan penerima tidak dapat dihubungi',
+          quantity: 1,
+          deliveredAt: new Date('2026-12-29T09:05:00Z'),
+        },
+      });
+
+      try {
+        // 1. DELIVERED & FAILED tidak lagi muncul di GET /admin/assignments
+        const activeRes = await request(
+          'GET',
+          `/api/v1/admin/assignments?date=${REPORT_DATE}`,
+          undefined,
+          testState.adminAccessToken
+            ? { Authorization: `Bearer ${testState.adminAccessToken}` }
+            : {},
+        );
+        expect(activeRes.status).toBe(200);
+        const activeBody = activeRes.body as { assignments: Array<{ orderDayId: string }> };
+        expect(activeBody.assignments.some((a) => a.orderDayId === deliveredDay.id)).toBe(false);
+        expect(activeBody.assignments.some((a) => a.orderDayId === failedDay.id)).toBe(false);
+
+        // 2. Muncul di GET /admin/assignments/reports
+        const reportRes = await request(
+          'GET',
+          `/api/v1/admin/assignments/reports?date=${REPORT_DATE}`,
+          undefined,
+          testState.adminAccessToken
+            ? { Authorization: `Bearer ${testState.adminAccessToken}` }
+            : {},
+        );
+        expect(reportRes.status).toBe(200);
+        const parsed = DeliveryReportResponseSchema.safeParse(reportRes.body);
+        expect(parsed.success).toBe(true);
+        if (parsed.success) {
+          expect(parsed.data.summary.totalDelivered).toBe(1);
+          expect(parsed.data.summary.totalFailed).toBe(1);
+          expect(parsed.data.summary.totalBoxesDelivered).toBe(2);
+          expect(parsed.data.summary.totalBoxesFailed).toBe(1);
+          expect(parsed.data.summary.totalCompletedTrips).toBe(2);
+
+          const deliveredItem = parsed.data.items.find((i) => i.orderDayId === deliveredDay.id);
+          expect(deliveredItem?.status).toBe('DELIVERED');
+          expect(deliveredItem?.hasProofPhoto).toBe(true);
+          expect(deliveredItem?.tripStatus).toBe('COMPLETED');
+          expect(deliveredItem?.stopId).toBe(deliveredStop.id);
+
+          const failedItem = parsed.data.items.find((i) => i.orderDayId === failedDay.id);
+          expect(failedItem?.status).toBe('FAILED');
+          expect(failedItem?.failedReason).toBe(
+            'Rumah terkunci dan penerima tidak dapat dihubungi',
+          );
+          expect(failedItem?.hasProofPhoto).toBe(false);
+        }
+
+        // 3. Unduh foto bukti oleh ADMIN -> 200; non-ADMIN -> 403; stop tak ada -> 404
+        const proofForbidden = await app.fetch(
+          new Request(
+            `http://localhost/api/v1/admin/assignments/reports/stops/${deliveredStop.id}/proof`,
+            {
+              method: 'GET',
+              headers: testState.userAccessToken
+                ? { Authorization: `Bearer ${testState.userAccessToken}` }
+                : {},
+            },
+          ),
+        );
+        expect(proofForbidden.status).toBe(403);
+
+        const proofMissing = await app.fetch(
+          new Request(
+            'http://localhost/api/v1/admin/assignments/reports/stops/stop-tidak-ada/proof',
+            {
+              method: 'GET',
+              headers: testState.adminAccessToken
+                ? { Authorization: `Bearer ${testState.adminAccessToken}` }
+                : {},
+            },
+          ),
+        );
+        expect(proofMissing.status).toBe(404);
+
+        const proofOk = await app.fetch(
+          new Request(
+            `http://localhost/api/v1/admin/assignments/reports/stops/${deliveredStop.id}/proof`,
+            {
+              method: 'GET',
+              headers: testState.adminAccessToken
+                ? { Authorization: `Bearer ${testState.adminAccessToken}` }
+                : {},
+            },
+          ),
+        );
+        expect(proofOk.status).toBe(200);
+        expect(proofOk.headers.get('content-type')).toBe('image/jpeg');
+        const fetchedBytes = new Uint8Array(await proofOk.arrayBuffer());
+        expect(fetchedBytes).toEqual(jpegBytes);
+      } finally {
+        await rm(join(PROOF_DIR, savedPhotoName), { force: true });
+        await db.trip.deleteMany({ where: { id: { in: [tripLunch.id, tripDinner.id] } } });
+        await db.order.deleteMany({ where: { id: order.id } });
+        await db.weeklyPackage.deleteMany({ where: { id: pkg.id } });
+        await db.address.deleteMany({ where: { id: addr.id } });
+        await db.user.deleteMany({ where: { id: customer.id } });
       }
     });
   });

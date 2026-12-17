@@ -221,6 +221,20 @@ async function main() {
     },
   });
 
+  await prisma.setting.upsert({
+    where: { key: "payment_bank_account" },
+    update: {},
+    create: {
+      key: "payment_bank_account",
+      value: {
+        bankName: "BCA",
+        accountNumber: "7850861531",
+        accountHolderName: "INTAN AYU SAFITRI",
+      },
+      description: "Rekening bank utama tujuan transfer pembayaran manual",
+    },
+  });
+
   // Jam kerja sesi (WIB): chef memasak, kurir mengantar. Bisa diubah admin lewat
   // GET/PATCH /admin/settings (termasuk dari editor jadwal di UI).
   await prisma.setting.upsert({

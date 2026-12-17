@@ -48,12 +48,13 @@ export const ADMIN_SIDEBAR_ITEMS: SidebarNavItem[] = [
     group: 'Operasional Harian',
     icon: 'assignments',
   },
-  {
-    href: '/admin/refunds',
-    label: 'Kelola Refund',
-    group: 'Operasional Harian',
-    icon: 'refunds',
-  },
+  // Fitur refund disembunyikan sementara sesuai permintaan user.
+  // {
+  //   href: '/admin/refunds',
+  //   label: 'Kelola Refund',
+  //   group: 'Operasional Harian',
+  //   icon: 'refunds',
+  // },
   {
     href: '/admin/packages',
     label: 'Paket & Menu',

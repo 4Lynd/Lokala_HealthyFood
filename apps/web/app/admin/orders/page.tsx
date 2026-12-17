@@ -9,7 +9,7 @@ import { SPRING_TAB, TabPanelTransition } from '@/components/motion/primitives';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, getAccessToken } from '@/lib/api-client';
 import {
   extractApiError,
   formatDayOfWeek,
@@ -38,9 +38,14 @@ export default function AdminOrdersPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloadingOrderId, setDownloadingOrderId] = useState<string | null>(null);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [onlyAwaitingVerification, setOnlyAwaitingVerification] = useState(false);
+  const [proofPreview, setProofPreview] = useState<{ orderId: string; url: string } | null>(null);
+  const [loadingProofOrderId, setLoadingProofOrderId] = useState<string | null>(null);
+  const [rejectingOrderId, setRejectingOrderId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const ordersQuery = useQuery({
-    queryKey: ['admin-orders', activeTab, weekStartFilter, appliedSearch],
+    queryKey: ['admin-orders', activeTab, weekStartFilter, appliedSearch, onlyAwaitingVerification],
     queryFn: async () => {
       const res = await apiClient.GET('/api/v1/admin/orders', {
         params: {
@@ -48,6 +53,7 @@ export default function AdminOrdersPage() {
             statusGroup: activeTab,
             ...(weekStartFilter ? { weekStart: weekStartFilter } : {}),
             ...(appliedSearch ? { search: appliedSearch } : {}),
+            ...(onlyAwaitingVerification ? { paymentStatus: 'AWAITING_VERIFICATION' } : {}),
           },
         },
       });
@@ -104,11 +110,89 @@ export default function AdminOrdersPage() {
     },
   });
 
+  const confirmPaymentMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      const res = await apiClient.POST('/api/v1/admin/orders/{id}/payment/confirm', {
+        params: { path: { id: orderId } },
+      });
+      if (!res.data) {
+        throw new Error(extractApiError(res.error, 'Gagal mengonfirmasi pembayaran').message);
+      }
+      return res.data;
+    },
+    onSuccess: async (confirmed) => {
+      setActionError(null);
+      setActionFeedback(
+        `Pembayaran pesanan #${confirmed.orderId} dikonfirmasi lunas. Nota ${confirmed.invoiceNo} terbit.`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+    },
+    onError: (err) => {
+      setActionFeedback(null);
+      setActionError(err instanceof Error ? err.message : 'Gagal mengonfirmasi pembayaran');
+    },
+  });
+
+  const rejectPaymentMutation = useMutation({
+    mutationFn: async ({ orderId, reason }: { orderId: string; reason: string }) => {
+      const res = await apiClient.POST('/api/v1/admin/orders/{id}/payment/reject', {
+        params: { path: { id: orderId } },
+        body: { reason },
+      });
+      if (!res.data) {
+        throw new Error(extractApiError(res.error, 'Gagal menolak bukti pembayaran').message);
+      }
+      return res.data;
+    },
+    onSuccess: async (rejected) => {
+      setRejectingOrderId(null);
+      setRejectReason('');
+      setActionError(null);
+      setActionFeedback(
+        `Bukti pembayaran pesanan #${rejected.orderId} ditolak. Pelanggan dapat mengunggah ulang.`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+    },
+    onError: (err) => {
+      setActionFeedback(null);
+      setActionError(err instanceof Error ? err.message : 'Gagal menolak bukti pembayaran');
+    },
+  });
+
+  const handleViewProof = async (orderId: string) => {
+    setLoadingProofOrderId(orderId);
+    setActionError(null);
+    try {
+      const token = getAccessToken();
+      const res = await fetch(`/api/v1/orders/${encodeURIComponent(orderId)}/payment/proof`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!res.ok) {
+        throw new Error('Gagal memuat gambar bukti transfer');
+      }
+      const blob = await res.blob();
+      const nextUrl = URL.createObjectURL(blob);
+      setProofPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return { orderId, url: nextUrl };
+      });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Gagal memuat bukti transfer');
+    } finally {
+      setLoadingProofOrderId(null);
+    }
+  };
+
   const orders = ordersQuery.data ?? [];
 
   const handleTabChange = (tab: AdminOrderStatusGroup) => {
     setActiveTab(tab);
     setConfirmDeleteOrderId(null);
+    setRejectingOrderId(null);
+    setRejectReason('');
+    if (tab !== 'NEW') {
+      setOnlyAwaitingVerification(false);
+    }
     setActionError(null);
     setActionFeedback(null);
   };
@@ -117,6 +201,7 @@ export default function AdminOrdersPage() {
     setWeekStartFilter('');
     setSearchInput('');
     setAppliedSearch('');
+    setOnlyAwaitingVerification(false);
   };
 
   return (
@@ -232,9 +317,22 @@ export default function AdminOrdersPage() {
             })}
           </div>
 
-          <p className="text-xs font-medium text-muted-foreground">
-            Menampilkan <strong>{orders.length}</strong> pesanan sesuai filter.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted-foreground">
+              Menampilkan <strong>{orders.length}</strong> pesanan sesuai filter.
+            </p>
+            {activeTab === 'NEW' && (
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={onlyAwaitingVerification}
+                  onChange={(e) => setOnlyAwaitingVerification(e.target.checked)}
+                  className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                />
+                <span>Hanya Menunggu Verifikasi Bukti Transfer</span>
+              </label>
+            )}
+          </div>
         </form>
       </Card>
 
@@ -332,6 +430,53 @@ export default function AdminOrdersPage() {
                     Termasuk total ongkir {formatDeliveryFee(order.deliveryFee)} · Dibuat{' '}
                     {formatJakartaDateTime(order.createdAt)} WIB
                   </p>
+                  {order.status === 'PENDING_PAYMENT' && order.payment && (
+                    <div className="flex flex-col items-start gap-2 pt-1 sm:items-end">
+                      <p className="text-xs font-medium text-foreground">
+                        Nominal Transfer:{' '}
+                        <strong className="font-mono">{formatRupiah(order.payment.payableAmount)}</strong>
+                        {order.payment.uniqueCode !== null && ` (kode unik ${order.payment.uniqueCode})`}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {order.payment.hasProof && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={loadingProofOrderId === order.id}
+                            onClick={() => void handleViewProof(order.id)}
+                          >
+                            {loadingProofOrderId === order.id ? 'Memuat Bukti...' : 'Lihat Bukti'}
+                          </Button>
+                        )}
+                        {order.payment.status === 'AWAITING_VERIFICATION' && (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={confirmPaymentMutation.isPending}
+                              onClick={() => confirmPaymentMutation.mutate(order.id)}
+                            >
+                              {confirmPaymentMutation.isPending ? 'Memproses...' : 'Konfirmasi Lunas'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={rejectPaymentMutation.isPending}
+                              onClick={() => {
+                                setRejectingOrderId(order.id);
+                                setRejectReason('');
+                              }}
+                            >
+                              Tolak Bukti
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {order.status === 'PAID' && (
                     <Button
                       type="button"
@@ -387,6 +532,68 @@ export default function AdminOrdersPage() {
                     ))}
                 </div>
               </div>
+
+              {proofPreview?.orderId === order.id && (
+                <div className="mt-4 rounded-xl border border-border bg-muted/40 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      Pratinjau Bukti Transfer
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(proofPreview.url);
+                        setProofPreview(null);
+                      }}
+                      className="text-xs font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  <img
+                    src={proofPreview.url}
+                    alt={`Bukti transfer pesanan ${order.id}`}
+                    className="max-h-96 rounded-lg border border-border object-contain"
+                  />
+                </div>
+              )}
+
+              {rejectingOrderId === order.id && (
+                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3">
+                  <input
+                    type="text"
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder="Alasan penolakan (mis. nominal tidak sesuai)"
+                    className="min-w-[240px] flex-1 rounded-lg border border-border bg-white px-3 py-1.5 text-sm text-foreground"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="bg-red-700 text-white hover:bg-red-800"
+                    disabled={rejectPaymentMutation.isPending || rejectReason.trim().length < 3}
+                    onClick={() =>
+                      rejectPaymentMutation.mutate({
+                        orderId: order.id,
+                        reason: rejectReason.trim(),
+                      })
+                    }
+                  >
+                    {rejectPaymentMutation.isPending ? 'Mengirim...' : 'Kirim Penolakan'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setRejectingOrderId(null);
+                      setRejectReason('');
+                    }}
+                  >
+                    Batal
+                  </Button>
+                </div>
+              )}
 
               {/* Informasi Alamat & Jarak Otomatis dari Dapur + Pembayaran */}
               <div className="grid grid-cols-1 gap-4 pt-1 lg:grid-cols-12">

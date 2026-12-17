@@ -5410,6 +5410,222 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/admin/assignments/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Laporan pengiriman kurir (terkirim dan tidak terkirim) per tanggal (Admin) */
+        get: {
+            parameters: {
+                query: {
+                    date: string;
+                    slot?: "LUNCH" | "DINNER";
+                    courierId?: string;
+                    status?: "DELIVERED" | "FAILED";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Ringkasan trip dan daftar kiriman selesai/gagal pada tanggal terpilih */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            date: string;
+                            summary: {
+                                totalDelivered: number;
+                                totalFailed: number;
+                                totalBoxesDelivered: number;
+                                totalBoxesFailed: number;
+                                totalCompletedTrips: number;
+                            };
+                            trips: {
+                                id: string;
+                                courierId: string;
+                                courierEmail: string;
+                                courierName: string | null;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                /** @enum {string} */
+                                status: "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                                selectedRoute: string | null;
+                                startedAt: string | null;
+                                completedAt: string | null;
+                                totalStops: number;
+                                deliveredStops: number;
+                                failedStops: number;
+                            }[];
+                            items: {
+                                orderDayId: string;
+                                orderId: string;
+                                stopId: string | null;
+                                tripId: string | null;
+                                /** @enum {string|null} */
+                                tripStatus: "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | null;
+                                tripCompletedAt: string | null;
+                                courierId: string | null;
+                                courierEmail: string | null;
+                                courierName: string | null;
+                                customerEmail: string;
+                                customerName: string | null;
+                                addressLabel: string | null;
+                                city: string | null;
+                                dayOfWeek: number;
+                                /** @enum {string} */
+                                mealSlot: "LUNCH" | "DINNER";
+                                quantity: number;
+                                /** @enum {string} */
+                                status: "DELIVERED" | "FAILED";
+                                stopOrder: number | null;
+                                deliveredAt: string | null;
+                                failedReason: string | null;
+                                hasProofPhoto: boolean;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Parameter laporan tidak valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assignments/reports/stops/{id}/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh foto bukti pengantaran stop untuk laporan admin */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File gambar bukti pengantaran */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                    };
+                };
+                /** @description Tidak terautentikasi */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Akses ditolak */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Foto bukti tidak ditemukan */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/courier/deliveries": {
         parameters: {
             query?: never;

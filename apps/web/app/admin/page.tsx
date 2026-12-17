@@ -41,16 +41,17 @@ const QUICK_MODULES = [
     href: '/admin/assignments',
     cta: 'Atur Penugasan',
   },
+  // Fitur refund disembunyikan sementara sesuai permintaan user.
+  // {
+  //   step: '5',
+  //   title: 'Persetujuan & Proses Refund',
+  //   description:
+  //     'Tinjau pengajuan pembatalan per sesi, setujui atau tolak dengan alasan, dan catat nomor referensi transfer manual (nota RFD).',
+  //   href: '/admin/refunds',
+  //   cta: 'Kelola Refund',
+  // },
   {
     step: '5',
-    title: 'Persetujuan & Proses Refund',
-    description:
-      'Tinjau pengajuan pembatalan per sesi, setujui atau tolak dengan alasan, dan catat nomor referensi transfer manual (nota RFD).',
-    href: '/admin/refunds',
-    cta: 'Kelola Refund',
-  },
-  {
-    step: '6',
     title: 'Akun Tim & Audit Log',
     description:
       'Tambah akun Admin, Chef, Kurir, atau Pelanggan, nonaktifkan akun, reset password, dan pantau jejak audit perubahan sistem.',
@@ -196,29 +197,7 @@ export default function AdminOverviewPage() {
                 </div>
               )}
 
-              {(data.pendingRefundRequests > 0 || data.approvedRefundsAwaitingProcess > 0) && (
-                <div className="flex flex-col justify-between gap-3 rounded-card border border-primary/30 bg-pill p-5 text-pill-foreground sm:flex-row sm:items-center">
-                  <div className="space-y-1">
-                    <p className="font-heading text-lg font-semibold text-foreground">
-                      Antrean Refund Menunggu Tindakan Admin
-                    </p>
-                    <p className="text-sm text-foreground">
-                      Terdapat <strong>{data.pendingRefundRequests}</strong> pengajuan baru (
-                      <code className="rounded bg-card px-1.5 py-0.5 text-xs">REQUESTED</code>) dan{' '}
-                      <strong>{data.approvedRefundsAwaitingProcess}</strong> refund disetujui yang
-                      menunggu pencatatan transfer manual.
-                    </p>
-                  </div>
-                  <ButtonLink
-                    href="/admin/refunds"
-                    variant="default"
-                    size="sm"
-                    className="shrink-0 self-start sm:self-center"
-                  >
-                    Tinjau Refund
-                  </ButtonLink>
-                </div>
-              )}
+              {/* Banner antrean refund disembunyikan sementara sesuai permintaan user. */}
             </section>
           )}
 
@@ -231,7 +210,7 @@ export default function AdminOverviewPage() {
               Ringkasan Pendapatan &amp; Pesanan
             </h2>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Card className="border border-border">
                 <span className="text-sm font-medium text-muted-foreground">
                   Pendapatan Kotor (Lunas)
@@ -269,17 +248,7 @@ export default function AdminOverviewPage() {
                 </p>
               </Card>
 
-              <Card className="border border-border">
-                <span className="text-sm font-medium text-muted-foreground">
-                  Total Nilai Refund
-                </span>
-                <p className="font-heading text-2xl font-semibold text-foreground sm:text-3xl">
-                  {formatRupiah(data.financials.totalRefundedAmount)}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {data.pendingRefundRequests} menunggu persetujuan
-                </p>
-              </Card>
+              {/* Kartu Total Nilai Refund disembunyikan sementara sesuai permintaan user. */}
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

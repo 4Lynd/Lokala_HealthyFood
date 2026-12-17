@@ -22,6 +22,8 @@ import {
   MealSlotWindowsSchema,
   ORDER_CUTOFF_HOURS_DEFAULT,
   ORDER_CUTOFF_HOURS_KEY,
+  PAYMENT_BANK_ACCOUNT_KEY,
+  PaymentBankAccountSettingSchema,
   ZONE_SECTOR_COUNT_DEFAULT,
   ZONE_SECTOR_COUNT_KEY,
   type AdminDeliveryQuoteResponse,
@@ -80,6 +82,27 @@ const ScheduleAndRoutingFormSchema = z.object({
 
 type ScheduleAndRoutingFormValues = z.infer<typeof ScheduleAndRoutingFormSchema>;
 
+const BankAccountFormSchema = z.object({
+  bankName: z
+    .string()
+    .trim()
+    .min(1, { message: 'Nama bank wajib diisi' })
+    .max(100, { message: 'Nama bank maksimal 100 karakter' }),
+  accountNumber: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{5,30}$/, {
+      message: 'Nomor rekening harus berupa 5 sampai 30 digit angka',
+    }),
+  accountHolderName: z
+    .string()
+    .trim()
+    .min(1, { message: 'Nama pemilik rekening wajib diisi' })
+    .max(150, { message: 'Nama pemilik rekening maksimal 150 karakter' }),
+});
+
+type BankAccountFormValues = z.infer<typeof BankAccountFormSchema>;
+
 function readDepotFromMap(map: Record<string, unknown>): DepotSetting {
   const raw = map[DEPOT_SETTING_KEY];
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -117,6 +140,9 @@ export default function AdminSettingsPage() {
 
   const [deliveryNotice, setDeliveryNotice] = useState<string | null>(null);
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
+
+  const [bankNotice, setBankNotice] = useState<string | null>(null);
+  const [bankError, setBankError] = useState<string | null>(null);
 
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -171,6 +197,15 @@ export default function AdminSettingsPage() {
     },
   });
 
+  const bankForm = useForm<BankAccountFormValues>({
+    resolver: zodResolver(BankAccountFormSchema),
+    defaultValues: {
+      bankName: 'BCA',
+      accountNumber: '7850861531',
+      accountHolderName: 'INTAN AYU SAFITRI',
+    },
+  });
+
   useEffect(() => {
     const map = settingsQuery.data;
     if (!map) return;
@@ -216,7 +251,12 @@ export default function AdminSettingsPage() {
       defaultCourierCapacity: capacity,
       zoneSectorCount: sector,
     });
-  }, [settingsQuery.data, depotForm, deliveryForm, scheduleForm]);
+
+    const parsedBank = PaymentBankAccountSettingSchema.safeParse(map[PAYMENT_BANK_ACCOUNT_KEY]);
+    if (parsedBank.success && parsedBank.data) {
+      bankForm.reset(parsedBank.data);
+    }
+  }, [settingsQuery.data, depotForm, deliveryForm, scheduleForm, bankForm]);
 
   const invalidateAdminSettings = async () => {
     await Promise.all([
@@ -288,6 +328,29 @@ export default function AdminSettingsPage() {
     onError: (err) => {
       setDeliveryNotice(null);
       setDeliveryError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan ongkir');
+    },
+  });
+
+  const saveBankMutation = useMutation({
+    mutationFn: async (values: BankAccountFormValues) => {
+      const res = await apiClient.PATCH('/api/v1/admin/settings', {
+        body: {
+          [PAYMENT_BANK_ACCOUNT_KEY]: values,
+        },
+      });
+      if (!res.data) {
+        throw new Error(extractApiError(res.error, 'Gagal menyimpan rekening bank tujuan').message);
+      }
+      return res.data;
+    },
+    onSuccess: async () => {
+      setBankError(null);
+      setBankNotice('Rekening bank utama tujuan transfer berhasil disimpan.');
+      await invalidateAdminSettings();
+    },
+    onError: (err) => {
+      setBankNotice(null);
+      setBankError(err instanceof Error ? err.message : 'Gagal menyimpan rekening bank tujuan');
     },
   });
 
@@ -1139,6 +1202,97 @@ export default function AdminSettingsPage() {
               {saveScheduleMutation.isPending
                 ? 'Menyimpan...'
                 : 'Simpan Jadwal, Cut-off & Kapasitas'}
+            </Button>
+          </div>
+        </form>
+      </Card>
+
+      <Card className="border border-border p-6">
+        <div className="mb-4">
+          <CardTitle className="font-heading text-xl">Rekening Bank Utama (Transfer Manual)</CardTitle>
+          <CardDescription className="mt-1">
+            Pengaturan rekening tujuan utama yang dipakai server saat membuat tagihan Transfer Bank
+            (<code className="rounded bg-muted px-1 py-0.5 text-xs">PAYMENT_PROVIDER=manual</code>).
+          </CardDescription>
+        </div>
+
+        {bankError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          >
+            {bankError}
+          </div>
+        )}
+        {bankNotice && (
+          <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {bankNotice}
+          </div>
+        )}
+
+        <form
+          onSubmit={bankForm.handleSubmit((values) => saveBankMutation.mutate(values))}
+          className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+          noValidate
+        >
+          <div>
+            <label htmlFor="bank-name" className="block text-sm font-semibold text-foreground">
+              Nama Bank
+            </label>
+            <input
+              id="bank-name"
+              type="text"
+              placeholder="BCA"
+              {...bankForm.register('bankName')}
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
+            />
+            {bankForm.formState.errors.bankName && (
+              <p className="mt-1 text-xs font-medium text-red-800">
+                {bankForm.formState.errors.bankName.message}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="bank-number" className="block text-sm font-semibold text-foreground">
+              Nomor Rekening
+            </label>
+            <input
+              id="bank-number"
+              type="text"
+              inputMode="numeric"
+              placeholder="7850861531"
+              {...bankForm.register('accountNumber')}
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 font-mono text-sm text-foreground"
+            />
+            {bankForm.formState.errors.accountNumber && (
+              <p className="mt-1 text-xs font-medium text-red-800">
+                {bankForm.formState.errors.accountNumber.message}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="bank-holder" className="block text-sm font-semibold text-foreground">
+              Nama Pemilik Rekening
+            </label>
+            <input
+              id="bank-holder"
+              type="text"
+              placeholder="INTAN AYU SAFITRI"
+              {...bankForm.register('accountHolderName')}
+              className="mt-1.5 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground"
+            />
+            {bankForm.formState.errors.accountHolderName && (
+              <p className="mt-1 text-xs font-medium text-red-800">
+                {bankForm.formState.errors.accountHolderName.message}
+              </p>
+            )}
+          </div>
+
+          <div className="sm:col-span-3">
+            <Button type="submit" disabled={saveBankMutation.isPending}>
+              {saveBankMutation.isPending ? 'Menyimpan...' : 'Simpan Rekening Bank'}
             </Button>
           </div>
         </form>
