@@ -167,6 +167,12 @@ describe('Single Menus & Menu Photos API', () => {
     expect(userListPub.status).toBe(200);
     expect((userListPub.body as Array<{ id: string }>).some((m) => m.id === menu.id)).toBe(true);
 
+    // Endpoint publik tanpa token juga mengembalikan menu yang sudah dipublikasikan
+    const publicListRes = await app.fetch(new Request('http://localhost/api/v1/public/menus'));
+    expect(publicListRes.status).toBe(200);
+    const publicMenus = (await publicListRes.json()) as Array<{ id: string }>;
+    expect(publicMenus.some((m) => m.id === menu.id)).toBe(true);
+
     const userDetail = await jsonReq('GET', `/api/v1/menus/${menu.id}`, undefined, userToken);
     expect(userDetail.status).toBe(200);
   });

@@ -74,6 +74,28 @@ app.openapi(getMenuPhotoRoute, async (c) => {
   });
 });
 
+// ---- GET /api/v1/public/menus (Publik untuk landing page) ----
+const listPublicMenusRoute = createRoute({
+  method: 'get',
+  path: '/public/menus',
+  tags: ['Menus'],
+  summary: 'Daftar menu makanan sekali pesan yang dipublikasikan (Publik)',
+  responses: {
+    200: {
+      description: 'Daftar menu sekali pesan tersedia',
+      content: { 'application/json': { schema: z.array(SingleMenuResponseSchema) } },
+    },
+  },
+});
+
+app.openapi(listPublicMenusRoute, async (c) => {
+  const menus = await db.singleMenu.findMany({
+    where: { isPublished: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  return c.json(menus.map(serializeSingleMenu), 200);
+});
+
 // ---- GET /api/v1/menus (USER: daftar menu sekali pesan yang published) ----
 const listPublishedMenusRoute = createRoute({
   method: 'get',

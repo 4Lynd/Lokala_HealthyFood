@@ -69,20 +69,18 @@ export function todayJakartaDateString(now: Date = new Date()): string {
 }
 
 export function formatRupiah(amount: number): string {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
+  const formatted = new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(Math.abs(amount));
+  return amount < 0 ? `-Rp${formatted}` : `Rp${formatted}`;
 }
 
 export function formatRupiahDecimal(amount: number): string {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
+  const formatted = new Intl.NumberFormat('id-ID', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount);
+  }).format(Math.abs(amount));
+  return amount < 0 ? `-Rp${formatted}` : `Rp${formatted}`;
 }
 
 export function menuPhotoUrl(imagePath: string | null | undefined): string | null {

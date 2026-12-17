@@ -1,10 +1,11 @@
 import { Fragment } from 'react';
 import Link from 'next/link';
-import type { PublicMenuTodayResponse } from '@lokala/shared';
+import type { PublicMenuTodayResponse, SingleMenuResponse } from '@lokala/shared';
 import { BrandLogo } from '@/components/brand-logo';
+import { PublicSingleMenusSection } from '@/components/public-single-menus-section';
 import { SiteImage } from '@/components/site-image';
 import { ButtonLink } from '@/components/ui/button';
-import { Badge, Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { siteContent } from '@/content/site';
 import { formatDayOfWeek, formatRupiah, menuPhotoUrl } from '@/lib/format';
 
@@ -35,14 +36,32 @@ async function fetchPublicMenuToday(): Promise<PublicMenuTodayResponse> {
   }
 }
 
+async function fetchPublicSingleMenus(): Promise<SingleMenuResponse[]> {
+  const apiBase = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:3001';
+  try {
+    const res = await fetch(`${apiBase}/api/v1/public/menus`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) {
+      return [];
+    }
+    return (await res.json()) as SingleMenuResponse[];
+  } catch {
+    return [];
+  }
+}
+
 export default async function HomePage() {
-  const menuToday = await fetchPublicMenuToday();
+  const [menuToday, singleMenus] = await Promise.all([
+    fetchPublicMenuToday(),
+    fetchPublicSingleMenus(),
+  ]);
   const {
     localBusinessJsonLd,
     header,
     hero,
     howItWorks,
-    sessions,
     todayMenu,
     serviceArea,
     bottomCta,
@@ -267,41 +286,8 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Dua sesi setiap hari */}
-        <section id={sessions.id} className="bg-muted px-5 py-16 sm:px-8 lg:px-12 lg:py-[88px]">
-          <div className="flex w-full flex-col gap-9">
-            <div className="flex flex-col gap-3">
-              <h2 className="font-heading text-3xl font-semibold text-primary sm:text-4xl lg:text-[40px]">
-                {sessions.title}
-              </h2>
-              <p className="text-lg text-muted-foreground">{sessions.subtitle}</p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              {sessions.cards.map((session) => (
-                <Card key={session.id} className="border border-border">
-                  <SiteImage
-                    filename={session.image.filename}
-                    alt={session.image.alt}
-                    placeholderLabel={session.image.placeholderLabel}
-                    aspect="wide"
-                    sizes="(max-width: 768px) 100vw, 48vw"
-                  />
-                  <CardHeader className="pt-1">
-                    <CardTitle className="text-[26px] sm:text-[28px]">{session.title}</CardTitle>
-                    <CardDescription>{session.description}</CardDescription>
-                  </CardHeader>
-                  <p className="text-base font-semibold text-primary">{session.priceLabel}</p>
-                  <CardFooter>
-                    <ButtonLink href={session.cta.href} variant="default">
-                      {session.cta.label}
-                    </ButtonLink>
-                  </CardFooter>
-                </Card>
-              ))}
-            </div>
-          </div>
-        </section>
+        {/* Menu Makanan Lainnya (dari Menu Makanan Sekali Pesan) */}
+        <PublicSingleMenusSection menus={singleMenus} />
 
         {/* Area layanan Surakarta */}
         <section
@@ -324,14 +310,16 @@ export default async function HomePage() {
             </div>
 
             <div className="lg:col-span-6">
-              <SiteImage
-                filename={serviceArea.image.filename}
-                alt={serviceArea.image.alt}
-                placeholderLabel={serviceArea.image.placeholderLabel}
-                aspect="wide"
-                tone="dark"
-                sizes="(max-width: 1024px) 100vw, 48vw"
-              />
+              <div className="aspect-[16/10] w-full overflow-hidden rounded-slot border border-background/20 bg-slot-dark">
+                <iframe
+                  title={serviceArea.image.alt}
+                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4024.0708211415986!2d110.7759291309713!3d-7.581643439630575!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e7a15a27d539467%3A0x1cf1231c2533290c!2sLoKala%20Healthy%20Food!5e0!3m2!1sid!2sid!4v1797496589356!5m2!1sid!2sid"
+                  className="h-full w-full border-0"
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+              </div>
             </div>
           </div>
         </section>
