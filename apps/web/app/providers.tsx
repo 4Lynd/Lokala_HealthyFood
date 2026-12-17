@@ -14,7 +14,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { UserResponse } from '@lokala/shared';
 import { BrandLogo } from '../components/brand-logo';
-import { Button, ButtonLink } from '../components/ui/button';
+import { HeaderAuthActions } from '../components/header-auth-actions';
 import { WorkspaceSidebarLayout } from '../components/workspace-sidebar';
 import { siteContent } from '../content/site';
 import {
@@ -132,59 +132,11 @@ function AppShell({ children }: { children: ReactNode }) {
           </Link>
 
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-            {isBootstrapping ? (
-              <span className="text-sm text-muted-foreground">Memuat sesi...</span>
-            ) : user ? (
-              <>
-                <ButtonLink
-                  href={
-                    user.role === 'ADMIN'
-                      ? '/admin'
-                      : user.role === 'CHEF'
-                        ? '/chef'
-                        : '/packages'
-                  }
-                  variant="default"
-                  size="sm"
-                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
-                >
-                  {user.role === 'ADMIN'
-                    ? 'Ke Panel Admin'
-                    : user.role === 'CHEF'
-                      ? 'Ke Dapur Chef'
-                      : 'Ke Area Pelanggan'}
-                </ButtonLink>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleLogout}
-                  disabled={isLoggingOut}
-                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
-                >
-                  {isLoggingOut ? 'Keluar...' : 'Keluar'}
-                </Button>
-              </>
-            ) : (
-              <>
-                <ButtonLink
-                  href={header.loginLink.href}
-                  variant="outline"
-                  size="sm"
-                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
-                >
-                  {header.loginLink.label}
-                </ButtonLink>
-                <ButtonLink
-                  href={header.registerLink.href}
-                  variant="default"
-                  size="sm"
-                  className="sm:min-h-[48px] sm:px-6 sm:text-base"
-                >
-                  {header.registerLink.label}
-                </ButtonLink>
-              </>
-            )}
+            <HeaderAuthActions
+              user={user}
+              isBootstrapping={isBootstrapping}
+              onLogout={logout}
+            />
           </div>
         </div>
       </header>

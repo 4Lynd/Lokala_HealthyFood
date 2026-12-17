@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import Link from 'next/link';
 import type { PublicMenuTodayResponse, SingleMenuResponse } from '@lokala/shared';
 import { BrandLogo } from '@/components/brand-logo';
+import { LandingHeaderAuthActions } from '@/components/landing-header-auth-actions';
 import { PublicSingleMenusSection } from '@/components/public-single-menus-section';
 import { SiteImage } from '@/components/site-image';
 import { ButtonLink } from '@/components/ui/button';
@@ -106,12 +107,7 @@ export default async function HomePage() {
           </nav>*/}
 
           <div className="order-2 flex items-center gap-2.5 sm:gap-3 md:order-3">
-            <ButtonLink href={header.loginLink.href} variant="outline" size="sm" className="sm:min-h-[48px] sm:px-6 sm:text-base">
-              {header.loginLink.label}
-            </ButtonLink>
-            <ButtonLink href={header.registerLink.href} variant="default" size="sm" className="sm:min-h-[48px] sm:px-6 sm:text-base">
-              {header.registerLink.label}
-            </ButtonLink>
+            <LandingHeaderAuthActions />
           </div>
         </div>
       </header>
