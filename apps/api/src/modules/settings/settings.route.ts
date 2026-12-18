@@ -27,7 +27,7 @@ import {
 } from '@lokala/shared';
 import { db } from '../../lib/db';
 import { loadDeliveryConfig, quoteDelivery } from '../../lib/delivery';
-import { geocodingProvider } from '../../lib/geocoding';
+import { resolveCoordinates } from '../../lib/geocoding';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 import {
   deletePaymentQrisFile,
@@ -343,19 +343,21 @@ app.openapi(postDeliveryQuoteRoute, async (c) => {
     );
   }
 
-  let targetLatitude: number;
-  let targetLongitude: number;
-  let resolvedFromAddress = false;
-
-  if (input.latitude !== undefined && input.longitude !== undefined) {
-    targetLatitude = Number(input.latitude.toFixed(6));
-    targetLongitude = Number(input.longitude.toFixed(6));
-  } else {
-    const geocoded = await geocodingProvider.geocode(input.address ?? '');
-    targetLatitude = Number(geocoded.latitude.toFixed(6));
-    targetLongitude = Number(geocoded.longitude.toFixed(6));
-    resolvedFromAddress = true;
+  const resolved = await resolveCoordinates(
+    { latitude: input.latitude, longitude: input.longitude },
+    input.address ?? '',
+    'Koordinat lokasi simulasi wajib diisi di produksi',
+  );
+  if (!resolved.ok) {
+    return c.json(
+      { error: { code: 'VALIDATION_ERROR', message: resolved.message } },
+      400,
+    );
   }
+
+  const targetLatitude = resolved.latitude;
+  const targetLongitude = resolved.longitude;
+  const resolvedFromAddress = resolved.resolvedFromFallback;
 
   const quote = quoteDelivery({
     config,

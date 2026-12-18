@@ -2,7 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 import { AddressInputSchema, AddressResponseSchema } from '@lokala/shared';
 import { requireAuth, requireRole, type AuthVariables } from '../../middleware/auth';
 import { db } from '../../lib/db';
-import { geocodingProvider } from '../../lib/geocoding';
+import { resolveCoordinates } from '../../lib/geocoding';
 import { bearerSecurity, createOpenAPIApp, jsonErrorResponse } from '../../lib/openapi';
 
 const app = createOpenAPIApp<{ Variables: AuthVariables }>();
@@ -96,16 +96,22 @@ app.openapi(upsertAddressRoute, async (c) => {
   const { id: userId } = c.get('user');
   const input = c.req.valid('json');
 
-  // Gunakan titik koordinat pin peta pilihan user bila dikirim; selain itu geocode alamat teks.
-  const coords =
-    input.latitude !== undefined && input.longitude !== undefined
-      ? {
-          latitude: Number(input.latitude.toFixed(6)),
-          longitude: Number(input.longitude.toFixed(6)),
-        }
-      : await geocodingProvider.geocode(
-          `${input.street}, ${input.city}, ${input.postalCode}`,
-        );
+  // Gunakan titik koordinat pin peta pilihan user bila dikirim; di produksi tolak bila kosong.
+  const resolved = await resolveCoordinates(
+    { latitude: input.latitude, longitude: input.longitude },
+    `${input.street}, ${input.city}, ${input.postalCode}`,
+    'Titik pin lokasi pada peta wajib dipilih',
+  );
+  if (!resolved.ok) {
+    return c.json(
+      { error: { code: 'VALIDATION_ERROR', message: resolved.message } },
+      400,
+    );
+  }
+  const coords = {
+    latitude: resolved.latitude,
+    longitude: resolved.longitude,
+  };
 
   const sanitizedNote = sanitizeAddressNote(input.note);
 

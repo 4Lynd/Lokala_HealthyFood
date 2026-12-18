@@ -621,6 +621,24 @@ describe('Settings (M3)', () => {
         { Authorization: `Bearer ${adminAccessToken}` },
       );
       expect(badQuote.status).toBe(400);
+
+      // 5) Di NODE_ENV=production tanpa latitude/longitude ditolak 400 (tidak jatuh ke MockGeocoding)
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        const prodAddrRes = await request(
+          'POST',
+          '/api/v1/admin/settings/delivery-quote',
+          { address: 'Laweyan, Surakarta' },
+          { Authorization: `Bearer ${adminAccessToken}` },
+        );
+        expect(prodAddrRes.status).toBe(400);
+        expect((prodAddrRes.body as { error: { code: string } }).error.code).toBe(
+          'VALIDATION_ERROR',
+        );
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
     });
   });
 });

@@ -164,5 +164,45 @@ describe('Address (M4)', () => {
       });
       expect(count).toBe(1);
     });
+
+    it('di NODE_ENV=production tanpa latitude/longitude ditolak 400, dengan pin peta sukses 200', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        const missingCoordsRes = await putAuth(
+          '/api/v1/me/address',
+          {
+            label: 'Rumah',
+            street: 'Jl. Slamet Riyadi No. 1',
+            city: 'Surakarta',
+            postalCode: '57141',
+          },
+          { Authorization: `Bearer ${userAccessToken}` },
+        );
+        expect(missingCoordsRes.status).toBe(400);
+        expect((missingCoordsRes.body as { error: { code: string } }).error.code).toBe(
+          'VALIDATION_ERROR',
+        );
+
+        const withPinRes = await putAuth(
+          '/api/v1/me/address',
+          {
+            label: 'Rumah',
+            street: 'Jl. Slamet Riyadi No. 1',
+            city: 'Surakarta',
+            postalCode: '57141',
+            latitude: -7.5685,
+            longitude: 110.8214,
+          },
+          { Authorization: `Bearer ${userAccessToken}` },
+        );
+        expect(withPinRes.status).toBe(200);
+        const body = withPinRes.body as { latitude: number; longitude: number };
+        expect(body.latitude).toBe(-7.5685);
+        expect(body.longitude).toBe(110.8214);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
+    });
   });
 });
