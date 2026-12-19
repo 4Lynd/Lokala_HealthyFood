@@ -15,7 +15,7 @@ function resolvePort(raw: string | undefined): number {
   return parsed;
 }
 
-const port = resolvePort(process.env.API_PORT);
+const port = resolvePort(process.env.API_PORT ?? process.env.PORT);
 
 async function runOrderExpirySweep() {
   try {
