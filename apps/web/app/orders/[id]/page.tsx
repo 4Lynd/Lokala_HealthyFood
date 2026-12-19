@@ -278,19 +278,22 @@ export default function OrderDetailPage() {
         }
         title={
           <>
-            Detail Pesanan <span className="font-mono text-lg font-normal">#{order.id}</span>
+            Detail Pesanan{' '}
+            <span className="break-all font-mono text-xs font-normal sm:text-base">
+              #{order.id}
+            </span>
           </>
         }
         description={`Dibuat: ${formatJakartaDateTime(order.createdAt)} WIB · Periode ${formatJakartaDate(order.weekStart)} – ${formatJakartaDate(order.weekEnd)} (WIB)`}
         actions={
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-right shadow-sm">
+          <div className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left shadow-sm sm:w-auto sm:px-4 sm:py-3 sm:text-right">
             <p className="text-xs text-slate-500">
               Status: <strong className="text-slate-900">{formatOrderStatus(order.status)}</strong>
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
               Ongkir total server: <strong>{formatDeliveryFee(order.deliveryFee)}</strong>
             </p>
-            <p className="mt-1 text-lg font-bold text-slate-900">
+            <p className="mt-1 text-sm font-bold text-slate-900 sm:text-base">
               Total Tagihan: {formatRupiah(order.totalAmount)}
             </p>
           </div>

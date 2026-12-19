@@ -333,13 +333,15 @@ export function OrderPaymentPanel({
             ))}
           </div>
 
-          <button
-            type="submit"
-            disabled={createPayMutation.isPending}
-            className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {createPayMutation.isPending ? 'Membuat Tagihan...' : 'Lanjut ke Instruksi Transfer'}
-          </button>
+          <div className="flex justify-center pt-1">
+            <button
+              type="submit"
+              disabled={createPayMutation.isPending}
+              className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-center text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50 sm:w-auto sm:min-w-[240px]"
+            >
+              {createPayMutation.isPending ? 'Membuat Tagihan...' : 'Lanjut ke Instruksi Transfer'}
+            </button>
+          </div>
         </form>
       </section>
     );
@@ -419,7 +421,7 @@ export function OrderPaymentPanel({
             <p className="text-xs font-medium text-emerald-900">
               Nominal yang harus ditransfer (tepat hingga digit terakhir):
             </p>
-            <p className="mt-0.5 font-mono text-xl font-bold text-emerald-950">
+            <p className="mt-0.5 font-mono text-lg font-bold text-emerald-950 sm:text-xl">
               {formatRupiah(activePayableAmount)}
             </p>
           </div>

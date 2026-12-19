@@ -54,7 +54,7 @@ export function HeaderAuthActions({
           href={destination.href}
           variant="default"
           size="sm"
-          className="sm:min-h-[48px] sm:px-6 sm:text-base"
+          className="min-h-[36px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[44px] sm:px-5 sm:text-sm lg:min-h-[48px] lg:px-6 lg:text-base"
         >
           {destination.label}
         </ButtonLink>
@@ -64,7 +64,7 @@ export function HeaderAuthActions({
           size="sm"
           onClick={handleLogout}
           disabled={isLoggingOut}
-          className="sm:min-h-[48px] sm:px-6 sm:text-base"
+          className="min-h-[36px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[44px] sm:px-5 sm:text-sm lg:min-h-[48px] lg:px-6 lg:text-base"
         >
           {isLoggingOut ? 'Keluar...' : 'Keluar'}
         </Button>
@@ -78,7 +78,7 @@ export function HeaderAuthActions({
         href={header.loginLink.href}
         variant="outline"
         size="sm"
-        className="sm:min-h-[48px] sm:px-6 sm:text-base"
+        className="min-h-[36px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[44px] sm:px-5 sm:text-sm lg:min-h-[48px] lg:px-6 lg:text-base"
       >
         {header.loginLink.label}
       </ButtonLink>
@@ -86,7 +86,7 @@ export function HeaderAuthActions({
         href={header.registerLink.href}
         variant="default"
         size="sm"
-        className="sm:min-h-[48px] sm:px-6 sm:text-base"
+        className="min-h-[36px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[44px] sm:px-5 sm:text-sm lg:min-h-[48px] lg:px-6 lg:text-base"
       >
         {header.registerLink.label}
       </ButtonLink>

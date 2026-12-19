@@ -163,24 +163,24 @@ export default function PackagesPage() {
                 <Link
                   key={pkg.id}
                   href={`/packages/${pkg.id}`}
-                  className="group flex w-72 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-emerald-500 hover:shadow-md sm:w-80"
+                  className="group flex w-[80vw] max-w-[300px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-emerald-500 hover:shadow-md sm:w-80"
                 >
                   {photoSrc ? (
                     <img
                       src={photoSrc}
                       alt={pkg.name}
-                      className="h-44 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                      className="h-36 w-full object-cover transition duration-300 group-hover:scale-[1.02] sm:h-44"
                     />
                   ) : (
-                    <div className="flex h-44 w-full items-center justify-center bg-slate-100 text-xs font-medium text-slate-500">
+                    <div className="flex h-36 w-full items-center justify-center bg-slate-100 text-xs font-medium text-slate-500 sm:h-44">
                       Foto Paket Mingguan
                     </div>
                   )}
 
-                  <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-4">
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-base font-semibold text-slate-900 group-hover:text-emerald-700">
+                        <h3 className="text-sm font-semibold text-slate-900 group-hover:text-emerald-700 sm:text-base">
                           {pkg.name}
                         </h3>
                         <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
@@ -197,10 +197,10 @@ export default function PackagesPage() {
                       )}
                     </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 sm:mt-4 sm:pt-3">
                       <div>
                         <p className="text-[11px] text-slate-500">Harga Paket (12 Sesi)</p>
-                        <p className="text-base font-bold text-emerald-700">
+                        <p className="text-sm font-bold text-emerald-700 sm:text-base">
                           {formatRupiah(pkg.price)}
                         </p>
                       </div>
@@ -264,28 +264,28 @@ export default function PackagesPage() {
                     <img
                       src={photoSrc}
                       alt={menu.name}
-                      className="h-44 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                      className="h-36 w-full object-cover transition duration-300 group-hover:scale-[1.02] sm:h-44"
                     />
                   ) : (
-                    <div className="flex h-44 w-full items-center justify-center bg-slate-100 text-xs font-medium text-slate-500">
+                    <div className="flex h-36 w-full items-center justify-center bg-slate-100 text-xs font-medium text-slate-500 sm:h-44">
                       Foto Menu Makanan
                     </div>
                   )}
 
-                  <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-4">
                     <div>
-                      <h3 className="text-base font-semibold text-slate-900 group-hover:text-emerald-700">
+                      <h3 className="text-sm font-semibold text-slate-900 group-hover:text-emerald-700 sm:text-base">
                         {menu.name}
                       </h3>
                       {menu.description && (
-                        <p className="mt-1.5 line-clamp-2 text-xs text-slate-600">
+                        <p className="mt-1 line-clamp-2 text-xs text-slate-600 sm:mt-1.5">
                           {menu.description}
                         </p>
                       )}
                     </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span className="text-base font-bold text-emerald-700">
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 sm:mt-4 sm:pt-3">
+                      <span className="text-sm font-bold text-emerald-700 sm:text-base">
                         {formatRupiah(menu.price)}
                       </span>
                       <span className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-emerald-700">

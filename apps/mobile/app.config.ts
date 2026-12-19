@@ -58,6 +58,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
     },
     plugins: [
+      ...(variant !== 'courier' ? ['./plugins/withCleartextPreview'] : []),
       'expo-router',
       'expo-font',
       'expo-secure-store',

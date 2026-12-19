@@ -365,10 +365,11 @@ export default function AddressPage() {
           </p>
         )}
 
-        <div className="pt-1">
+        <div className="flex justify-center pt-2">
           <Button
             type="submit"
             disabled={isSubmitting || saveMutation.isPending}
+            className="w-full justify-center text-center sm:w-auto sm:min-w-[260px]"
           >
             {saveMutation.isPending ? 'Menyimpan...' : 'Simpan Alamat & Titik Peta'}
           </Button>

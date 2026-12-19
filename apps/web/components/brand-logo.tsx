@@ -2,6 +2,7 @@ import Image from 'next/image';
 
 export interface BrandLogoProps {
   alt?: string;
+  align?: 'center' | 'left';
   className?: string;
   imageClassName?: string;
   priority?: boolean;
@@ -13,13 +14,17 @@ export interface BrandLogoProps {
  */
 export function BrandLogo({
   alt = 'Lokala',
-  className = 'h-12 w-36 sm:h-14 sm:w-40',
-  imageClassName = 'h-14 w-14 sm:h-16 sm:w-16 scale-[2.4]',
+  align = 'center',
+  className = 'h-9 w-24 sm:h-11 sm:w-32 lg:h-12 lg:w-36',
+  imageClassName = 'h-10 w-10 sm:h-12 sm:w-12 lg:h-14 lg:w-14 scale-[2.3]',
   priority = true,
 }: BrandLogoProps) {
+  const alignWrapperClass = align === 'left' ? 'justify-start' : 'justify-center';
+  const alignImageClass = align === 'left' ? 'origin-left' : 'origin-center';
+
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden ${className}`.trim()}
+      className={`inline-flex shrink-0 items-center overflow-hidden ${alignWrapperClass} ${className}`.trim()}
     >
       <Image
         src="/images/logo.webp"
@@ -28,7 +33,7 @@ export function BrandLogo({
         height={732}
         priority={priority}
         sizes="192px"
-        className={`shrink-0 object-contain ${imageClassName}`.trim()}
+        className={`shrink-0 object-contain ${alignImageClass} ${imageClassName}`.trim()}
       />
     </span>
   );

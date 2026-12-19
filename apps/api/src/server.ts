@@ -3,7 +3,7 @@ import { app } from './index';
 import { expireOverduePayments, expireUnpaidOrders } from './lib/payment-service';
 
 const DEFAULT_API_PORT = 3001;
-const HOSTNAME = '127.0.0.1';
+const HOSTNAME = process.env.HOST ?? '0.0.0.0';
 const ORDER_EXPIRY_INTERVAL_MS = 60 * 1000; // Jalankan tiap 1 menit
 
 function resolvePort(raw: string | undefined): number {

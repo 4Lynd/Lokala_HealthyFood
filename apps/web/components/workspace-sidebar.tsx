@@ -260,7 +260,7 @@ function SidebarPanelContent({
   return (
     <div className="flex h-full flex-col bg-card text-card-foreground">
       {/* Brand Header */}
-      <div className="flex min-h-[84px] items-center justify-between gap-3 border-b border-border px-5 py-4">
+      <div className="flex min-h-[84px] items-center justify-between gap-3 border-b border-border px-6 py-4">
         <div className="min-w-0">
           <Link
             href="/"
@@ -270,8 +270,9 @@ function SidebarPanelContent({
           >
             <BrandLogo
               alt="Lokala"
-              className="h-12 w-36"
-              imageClassName="h-14 w-14 scale-[2.4]"
+              align="left"
+              className="h-10 w-32 lg:h-11 lg:w-36"
+              imageClassName="h-12 w-12 lg:h-14 lg:w-14 scale-[2.3]"
             />
           </Link>
           <p className="mt-1.5 truncate text-xs font-semibold text-pill-foreground">
@@ -419,15 +420,15 @@ export function WorkspaceSidebarLayout({
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground lg:flex-row">
-      {/* Topbar Kompak khusus Ponsel / Tablet Kecil (< 1024px) */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-card/95 px-4 py-3 shadow-sm backdrop-blur-sm lg:hidden">
-        <div className="flex items-center gap-3">
+      {/* Topbar Kompak khusus Ponsel / Tablet (< 1024px) */}
+      <header className="sticky top-0 z-30 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-border bg-card/95 px-3 py-2.5 shadow-sm backdrop-blur-sm sm:px-5 sm:py-3 lg:hidden">
+        <div className="justify-self-start">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
             aria-expanded={mobileOpen}
             aria-controls="lokala-sidebar-drawer"
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-muted sm:min-h-[42px] sm:gap-2 sm:px-3 sm:py-2 sm:text-sm"
           >
             <svg
               viewBox="0 0 24 24"
@@ -435,7 +436,7 @@ export function WorkspaceSidebarLayout({
               stroke="currentColor"
               strokeWidth={2}
               strokeLinecap="round"
-              className="h-5 w-5"
+              className="h-4 w-4 sm:h-5 sm:w-5"
               aria-hidden="true"
             >
               <path d="M4 7h16" />
@@ -444,21 +445,22 @@ export function WorkspaceSidebarLayout({
             </svg>
             <span>Menu</span>
           </button>
-
-          <Link
-            href="/"
-            aria-label="Lokala"
-            className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <BrandLogo
-              alt="Lokala"
-              className="h-10 w-28"
-              imageClassName="h-12 w-12 scale-[2.2]"
-            />
-          </Link>
         </div>
 
-        <span className="max-w-[170px] truncate rounded-pill bg-pill px-3 py-1 text-xs font-semibold text-pill-foreground">
+        <Link
+          href="/"
+          aria-label="Lokala"
+          className="justify-self-center inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <BrandLogo
+            alt="Lokala"
+            align="center"
+            className="h-9 w-24 sm:h-10 sm:w-28"
+            imageClassName="h-10 w-10 sm:h-12 sm:w-12 scale-[2.2]"
+          />
+        </Link>
+
+        <span className="justify-self-end max-w-[110px] truncate rounded-pill bg-pill px-2.5 py-1 text-[11px] font-semibold text-pill-foreground sm:max-w-[180px] sm:px-3 sm:text-xs">
           {activeItem?.label ??
             (user.role === 'ADMIN' ? 'Admin' : user.role === 'CHEF' ? 'Chef' : 'Pelanggan')}
         </span>

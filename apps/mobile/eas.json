@@ -19,7 +19,9 @@
         "buildType": "apk"
       },
       "env": {
-        "APP_VARIANT": "courier-preview"
+        "APP_VARIANT": "courier-preview",
+        "EXPO_PUBLIC_API_URL": "http://192.168.19.162:3001",
+        "EXPO_PUBLIC_ALLOW_LOCAL_HTTP": "true"
       }
     },
     "production": {
