@@ -40,9 +40,10 @@ export function HeaderAuthActions({
 
   if (isBootstrapping) {
     return (
-      <span className="inline-flex min-h-[40px] items-center text-sm text-muted-foreground sm:min-h-[48px]">
-        Memuat sesi...
-      </span>
+      <span
+        aria-hidden="true"
+        className="inline-flex min-h-[36px] sm:min-h-[44px] lg:min-h-[48px]"
+      />
     );
   }
 
