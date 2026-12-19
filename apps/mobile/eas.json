@@ -33,6 +33,7 @@
       },
       "env": {
         "APP_VARIANT": "courier",
+        "EXPO_PUBLIC_API_URL": "https://lokala-api-production.up.railway.app",
         "npm_config_node_linker": "hoisted"
       }
     }
