@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,7 +28,8 @@ type AddressQueryResult =
   | { status: 'missing' };
 
 export default function AddressPage() {
-  const { user, isBootstrapping } = useAuth();
+  const router = useRouter();
+  const { user, isBootstrapping, setAuthenticatedUser } = useAuth();
   const queryClient = useQueryClient();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -105,6 +107,8 @@ export default function AddressPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (input: AddressInput) => {
+      const isFirstTimeAddress =
+        user?.hasAddress !== true && addressQuery.data?.status !== 'found';
       const payload: AddressInput = {
         ...input,
         note: input.note?.trim() ? input.note.trim() : null,
@@ -115,16 +119,23 @@ export default function AddressPage() {
       if (!res.data) {
         throw new Error(extractApiError(res.error, 'Gagal menyimpan alamat').message);
       }
-      return res.data;
+      return { saved: res.data, isFirstTimeAddress };
     },
-    onSuccess: (saved) => {
+    onSuccess: ({ saved, isFirstTimeAddress }) => {
       setSaveError(null);
-      setSavedBanner('Alamat, titik pin Google Maps, dan catatan patokan berhasil disimpan.');
       setPinCoords({ latitude: saved.latitude, longitude: saved.longitude });
       queryClient.setQueryData<AddressQueryResult>(['me-address'], {
         status: 'found',
         address: saved,
       });
+      if (user && user.hasAddress !== true) {
+        setAuthenticatedUser({ ...user, hasAddress: true });
+      }
+      if (isFirstTimeAddress) {
+        router.push('/packages');
+        return;
+      }
+      setSavedBanner('Alamat, titik pin Google Maps, dan catatan patokan berhasil disimpan.');
     },
     onError: (err) => {
       setSavedBanner(null);
