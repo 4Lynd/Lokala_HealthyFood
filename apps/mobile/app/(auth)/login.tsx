@@ -49,7 +49,7 @@ export default function CourierLoginScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScreenHeader
-        title="Lokala Kurir"
+        title="KULO"
         description="Masuk dengan akun kurir untuk memulai pengantaran"
       />
       <KeyboardAvoidingView

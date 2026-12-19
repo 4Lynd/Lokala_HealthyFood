@@ -10,15 +10,15 @@ function resolveVariant(raw: string | undefined): CourierVariant {
 
 const VARIANT_META: Record<CourierVariant, { name: string; androidPackage: string }> = {
   'courier-dev': {
-    name: 'Lokala Kurir (Dev)',
+    name: 'KULO (Dev)',
     androidPackage: 'id.lokala.courier.dev',
   },
   'courier-preview': {
-    name: 'Lokala Kurir (Preview)',
+    name: 'KULO',
     androidPackage: 'id.lokala.courier.preview',
   },
   courier: {
-    name: 'Lokala Kurir',
+    name: 'KULO',
     androidPackage: 'id.lokala.courier',
   },
 };
@@ -49,7 +49,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       package: meta.androidPackage,
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
-        backgroundColor: '#1F4D3A',
+        backgroundColor: '#FBF8F1',
       },
       config: {
         googleMaps: {

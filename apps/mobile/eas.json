@@ -10,7 +10,8 @@
         "buildType": "apk"
       },
       "env": {
-        "APP_VARIANT": "courier-dev"
+        "APP_VARIANT": "courier-dev",
+        "npm_config_node_linker": "hoisted"
       }
     },
     "preview": {
@@ -21,7 +22,8 @@
       "env": {
         "APP_VARIANT": "courier-preview",
         "EXPO_PUBLIC_API_URL": "http://192.168.19.162:3001",
-        "EXPO_PUBLIC_ALLOW_LOCAL_HTTP": "true"
+        "EXPO_PUBLIC_ALLOW_LOCAL_HTTP": "true",
+        "npm_config_node_linker": "hoisted"
       }
     },
     "production": {
@@ -30,7 +32,8 @@
         "buildType": "apk"
       },
       "env": {
-        "APP_VARIANT": "courier"
+        "APP_VARIANT": "courier",
+        "npm_config_node_linker": "hoisted"
       }
     }
   }
