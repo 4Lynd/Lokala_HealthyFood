@@ -17,3 +17,9 @@ coverage/
 storage/
 apps/mobile/android/
 *.tsbuildinfo
+
+# Local AI agent & internal docs
+.agents/
+docs/
+.clineignore
+AGENTS.md
